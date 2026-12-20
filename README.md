@@ -192,6 +192,16 @@ done
 node scripts/verify-app-server-sharing.mjs
 ```
 
+## 分支保护与发布策略
+
+- `main` 是唯一主分支和默认分支。
+- 仓库保持 Public，但关闭 Fork；外部用户和游客没有写权限，不能向仓库推送分支或合并代码。
+- 只有仓库所有者及被明确授予 Write / Maintain / Admin 权限的成员可以提交或合并代码。
+- `main` 禁止删除和强推；非管理员 Write 成员通过功能分支 + Pull Request 合并，所有者/管理员可为已验证的自动提交直接推送 `main`。
+- 每次功能修改必须先完成构建或测试验证，再提交经验证的源码并推送到 `origin/main`。未通过验证的修改不得推送。
+- 当前阶段不创建 GitHub Releases、GitHub Packages、标签或 DMG 安装包。
+- 待项目稳定并确定版本号后，再按版本创建标签、构建并上传 DMG 到 GitHub Releases，同时维护版本说明和校验和。
+
 ## 隐私与安全边界
 
 公开仓库只包含源码与脱敏测试数据。以下内容被明确禁止提交：
