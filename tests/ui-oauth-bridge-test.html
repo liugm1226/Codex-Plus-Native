@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus OAuth Bridge Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar"><div id="sidebar-top"></div><nav id="primary-nav"></nav><div id="sidebar-scroll"></div><div id="sidebar-footer"></div></aside>
+      <div id="sidebar-resizer" class="sidebar-resizer"></div>
+      <main id="main"><button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button><div id="banners"></div><div id="main-content"></div></main>
+    </div>
+    <div id="voice-root"></div><div id="modal-root"></div><div id="popover-root"></div><div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const sent = [];
+        window.webkit = {
+          messageHandlers: {
+            nativeBridge: {
+              postMessage(message) { sent.push(message); },
+            },
+          },
+        };
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const service = {
+          id: "chatgpt-plus-oauth",
+          name: "ChatGPT Plus OAuth",
+          host: "127.0.0.1",
+          port: 15722,
+          url: "http://127.0.0.1:15722/v1",
+          apiKeyConfigured: true,
+          apiKeyHint: "••••oauth",
+          nodePath: "/tmp/chatgpt-plus/node",
+          scriptPath: "/tmp/chatgpt-plus/bridge.mjs",
+          workingDirectory: "/tmp/chatgpt-plus",
+          launchAgentLabel: "local.chatgpt.plus.oauth-bridge",
+          stdoutPath: "/tmp/chatgpt-plus/stdout.log",
+          stderrPath: "/tmp/chatgpt-plus/stderr.log",
+          autoStart: true,
+          defaultModel: "gpt-6.3-astra",
+          upstreamBaseUrl: "https://api.openai.com/v1",
+          ccSwitchProviderId: "chatgpt-plus-oauth",
+          ccSwitchProviderName: "ChatGPT Plus OAuth",
+          models: [
+            { model: "gpt-6.3-astra", displayName: "GPT-6.3-Astra", contextWindow: 272000, inputModalities: ["text", "image"], reasoningLevels: ["low", "medium", "high"], defaultReasoningLevel: "high", supportsParallelToolCalls: true },
+            { model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", contextWindow: 500000, inputModalities: ["text", "image"], reasoningLevels: ["low", "high"], defaultReasoningLevel: "high", supportsParallelToolCalls: true },
+          ],
+          modelsUpdatedAt: 1797769000,
+          loaded: true,
+          running: true,
+          pid: 4321,
+          launchState: "running",
+          lastExitCode: 0,
+          reachable: true,
+          authenticated: true,
+          oauthEmail: "preview@example.com",
+          oauthName: "预览用户",
+          oauthPlanType: "plus",
+          oauthExpiresAt: 1797772000,
+          oauthError: "",
+          error: "",
+          linkedProviderExists: true,
+          linkedProviderCurrent: true,
+          linkedProviderKeyHealthy: true,
+          linkedProviderId: "chatgpt-plus-oauth",
+          linkedProviderName: "ChatGPT Plus OAuth",
+        };
+        const stoppedService = {
+          ...service,
+          id: "oauth-bridge-secondary",
+          name: "备用 OAuth 桥接",
+          port: 15723,
+          url: "http://127.0.0.1:15723/v1",
+          running: false,
+          loaded: false,
+          pid: null,
+          reachable: false,
+          authenticated: false,
+          ccSwitchProviderId: "chatgpt-plus-oauth-2",
+          ccSwitchProviderName: "备用 OAuth 桥接",
+          linkedProviderExists: false,
+          linkedProviderCurrent: false,
+          linkedProviderKeyHealthy: false,
+          linkedProviderId: "chatgpt-plus-oauth-2",
+          linkedProviderName: "备用 OAuth 桥接",
+        };
+        const oauthBridge = {
+          loaded: true,
+          refreshing: false,
+          operation: "",
+          error: "",
+          services: [service, stoppedService],
+          ccSwitch: {
+            running: true,
+            proxyPort: 15721,
+            currentProviderId: "chatgpt-plus-oauth",
+            currentProviderName: "ChatGPT Plus OAuth",
+            totalRequests: 12,
+            successRequests: 11,
+            failedRequests: 1,
+            lastError: "",
+            statusError: "",
+            appPath: "/Applications/CC Switch.app",
+            databasePath: "/tmp/chatgpt-plus/cc-switch.db",
+          },
+          providers: [
+            { id: "chatgpt-plus-oauth", name: "ChatGPT Plus OAuth", isCurrent: true, category: "custom", baseURL: "http://127.0.0.1:15722/v1", model: "gpt-6.3-astra", linkedServiceId: "chatgpt-plus-oauth", hasAPIKey: true },
+            { id: "deepseek", name: "DeepSeek", isCurrent: false, category: "custom", baseURL: "https://api.deepseek.com", model: "deepseek-flash", linkedServiceId: "", hasAPIKey: true },
+            { id: "codex-official", name: "OpenAI Official", isCurrent: false, category: "official", baseURL: "", model: "", linkedServiceId: "", hasAPIKey: false },
+          ],
+          log: null,
+        };
+        const makeState = (bridgePatch = {}) => ({
+          auth: {
+            isAuthenticated: true,
+            email: "preview@example.com",
+            name: "预览用户",
+            statusText: "已登录 ChatGPT，套餐授权可用",
+            isSigningIn: false,
+            hasChatGPTPlanUsage: true,
+            planType: "plus",
+          },
+          connection: { isConnecting: false, isRefreshing: false, isRefreshingModels: false, isLoadingThread: false, isBusy: false, isActiveThreadReady: true, statusText: "已连接", usesNativeChatGPTAuth: true, nativeAuthStatus: "可用" },
+          permission: { mode: "ask", label: "请求批准", description: "", modes: [] },
+          rateLimit: { available: false, remainingPercent: 100, usedPercent: 0 },
+          models: [], modelProviders: [], projects: [], pinnedProjectIDs: [], threads: [], unreadThreadIDs: [], threadGroups: [], selectedThreadID: null, selectedThread: null, messages: [], transcript: [], runtimes: [], capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isPresented: false },
+          oauthBridge: { ...oauthBridge, ...bridgePatch },
+        });
+
+        window.__nativeUpdateState(makeState());
+        await wait(40);
+        checks.sidebarEntry = Boolean(document.querySelector('#primary-nav [data-action="oauthBridge"]'));
+        checks.sidebarLabel = document.querySelector('#primary-nav [data-action="oauthBridge"]')?.textContent.includes("OAuth 桥接") === true;
+        document.querySelector('#primary-nav [data-action="oauthBridge"]')?.click();
+        await wait(40);
+        checks.refreshSent = sent.some((message) => message.action === "oauthBridgeRefresh");
+        checks.pageHeading = document.querySelector(".oauth-bridge-page h1")?.textContent === "OAuth 桥接";
+        checks.serviceCards = document.querySelectorAll(".oauth-bridge-card[data-service-id]").length === 2;
+        checks.runningBadge = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth"]')?.textContent.includes("运行中") === true;
+        checks.currentProviderBadge = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth"]')?.textContent.includes("CC Switch 当前") === true;
+        checks.providerRows = document.querySelectorAll(".oauth-bridge-provider-row").length === 3;
+        checks.officialSwitchDisabled = document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-provider-id="codex-official"]')?.disabled === true;
+
+        document.querySelector('[data-action="oauthBridgeStopService"][data-service-id="chatgpt-plus-oauth"]')?.click();
+        document.querySelector('[data-action="oauthBridgeStartService"][data-service-id="oauth-bridge-secondary"]')?.click();
+        document.querySelector('[data-action="oauthBridgeRestartService"][data-service-id="chatgpt-plus-oauth"]')?.click();
+        document.querySelector('[data-action="oauthBridgeRefreshModels"][data-service-id="chatgpt-plus-oauth"]')?.click();
+        document.querySelector('[data-action="oauthBridgeRefreshOAuth"][data-service-id="chatgpt-plus-oauth"]')?.click();
+        document.querySelector('[data-action="oauthBridgeSyncProvider"][data-service-id="oauth-bridge-secondary"]')?.click();
+        checks.serviceActions = ["oauthBridgeStopService", "oauthBridgeStartService", "oauthBridgeRestartService", "oauthBridgeRefreshModels", "oauthBridgeRefreshOAuth", "oauthBridgeSyncProvider"].every((action) => sent.some((message) => message.action === action));
+        checks.routeStillOpenAfterActions = document.querySelector(".oauth-bridge-page h1")?.textContent === "OAuth 桥接";
+
+        document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-provider-id="deepseek"]')?.click();
+        checks.providerSwitchSent = sent.some((message) => message.action === "oauthBridgeSwitchProvider" && message.payload?.providerId === "deepseek" && message.payload?.forceRestart === false);
+        document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-provider-id="chatgpt-plus-oauth"][data-force="true"]')?.click();
+        checks.providerApplySent = sent.some((message) => message.action === "oauthBridgeSwitchProvider" && message.payload?.providerId === "chatgpt-plus-oauth" && message.payload?.forceRestart === true);
+
+        document.querySelector('[data-action="oauthBridgeEdit"][data-service-id="chatgpt-plus-oauth"]')?.click();
+        await wait(20);
+        checks.editorOpened = Boolean(document.querySelector(".oauth-bridge-editor-modal"));
+        checks.editorPrefill = document.querySelector("#oauth-bridge-field-name")?.value === "ChatGPT Plus OAuth" && document.querySelector("#oauth-bridge-field-port")?.value === "15722";
+        const nameInput = document.querySelector("#oauth-bridge-field-name");
+        if (nameInput) {
+          nameInput.value = "ChatGPT Plus OAuth 主服务";
+          nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        document.querySelector('[data-action="oauthBridgeSubmitEditor"][data-apply="true"]')?.click();
+        const saveMessage = sent.filter((message) => message.action === "oauthBridgeSaveService").at(-1);
+        checks.savePayload = saveMessage?.payload?.serviceId === "chatgpt-plus-oauth" && saveMessage?.payload?.name === "ChatGPT Plus OAuth 主服务" && saveMessage?.payload?.apiKey === "" && saveMessage?.payload?.applyToCCSwitch === true;
+        window.__nativeActionResult({ action: "oauthBridgeSaveService", ok: true });
+        await wait(20);
+        checks.editorClosedAfterSuccess = !document.querySelector(".oauth-bridge-editor-modal");
+
+        document.querySelector('[data-action="oauthBridgeAdd"]')?.click();
+        await wait(20);
+        checks.addDefaults = document.querySelector("#oauth-bridge-field-port")?.value === "15724" && document.querySelector("#oauth-bridge-field-ccSwitchProviderId")?.value === "chatgpt-plus-oauth-3";
+        document.querySelector('[data-action="oauthBridgeGenerateKey"]')?.click();
+        const generatedKey = document.querySelector("#oauth-bridge-field-apiKey")?.value || "";
+        checks.generatedKey = generatedKey.startsWith("local-chatgpt-plus-oauth-") && generatedKey.length > 24;
+        document.querySelector('[data-action="oauthBridgeCloseEditor"]')?.click();
+        await wait(20);
+
+        document.querySelector('[data-action="oauthBridgeLoadLogs"][data-service-id="chatgpt-plus-oauth"][data-stream="stdout"]')?.click();
+        checks.logLoadSent = sent.some((message) => message.action === "oauthBridgeLoadLogs" && message.payload?.serviceId === "chatgpt-plus-oauth" && message.payload?.stream === "stdout");
+        window.__nativeUpdateState(makeState({ log: { serviceId: "chatgpt-plus-oauth", stream: "stdout", text: "bridge ready\nmapped model", error: "", updatedAt: 1797769100 } }));
+        await wait(30);
+        checks.logPanel = document.querySelector(".oauth-bridge-log-text")?.textContent.includes("bridge ready") === true;
+        document.querySelector('[data-action="oauthBridgeCopyLog"]')?.click();
+        checks.copyLogSent = sent.some((message) => message.action === "copyText" && message.payload?.text.includes("bridge ready"));
+        document.querySelector('[data-action="oauthBridgeCloseLog"]')?.click();
+        checks.clearLogSent = sent.some((message) => message.action === "oauthBridgeClearLogs");
+
+        document.querySelector('[data-action="oauthBridgeDelete"][data-service-id="oauth-bridge-secondary"]')?.click();
+        await wait(20);
+        checks.deleteModal = document.querySelector('.modal-title')?.textContent === "删除桥接服务";
+        document.querySelector('[data-action="oauthBridgeConfirmDelete"]')?.click();
+        checks.deleteSent = sent.some((message) => message.action === "oauthBridgeDeleteService" && message.payload?.serviceId === "oauth-bridge-secondary");
+        window.__nativeActionResult({ action: "oauthBridgeDeleteService", ok: true });
+        await wait(20);
+        checks.deleteModalClosed = !document.querySelector('[data-action="oauthBridgeConfirmDelete"]');
+
+        window.__nativeUpdateState(makeState({ loaded: false, refreshing: true, services: [] }));
+        await wait(30);
+        checks.skeletonRendered = document.querySelectorAll(".oauth-bridge-skeleton-card").length >= 3;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

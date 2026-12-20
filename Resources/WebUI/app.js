@@ -18,6 +18,7 @@
     library: pathIcon('<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h4.2l2 2h6.8A2.5 2.5 0 0 1 21 10.5v7A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z"/>', 18),
     computer: pathIcon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>', 17),
     plugin: pathIcon('<path d="M8.5 3.5a2.5 2.5 0 0 1 2.5 2.5v1h2V6a2.5 2.5 0 1 1 2.5 2.5h1a2.5 2.5 0 0 1 0 5h-1a2.5 2.5 0 1 1-2.5 2.5v-1h-2v1A2.5 2.5 0 1 1 6 13.5H5a2.5 2.5 0 0 1 0-5h1A2.5 2.5 0 0 1 8.5 3.5Z"/>', 18),
+    oauthBridge: pathIcon('<circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/><path d="M7.2 12h9.6"/><path d="M7.6 8.7h2.1a2.6 2.6 0 0 1 2.3 2.1"/><path d="M16.4 15.3h-2.1a2.6 2.6 0 0 1-2.3-2.1"/>', 18),
     more: pathIcon('<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>', 18),
     sparkle: pathIcon('<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7Z"/><path d="m19 15 .7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/>', 18),
     user: pathIcon('<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', 18),
@@ -199,6 +200,28 @@
         error: "",
         isPresented: false,
       },
+      oauthBridge: {
+        loaded: false,
+        refreshing: false,
+        operation: "",
+        error: "",
+        services: [],
+        ccSwitch: {
+          running: false,
+          proxyPort: 15721,
+          currentProviderId: "",
+          currentProviderName: "",
+          totalRequests: 0,
+          successRequests: 0,
+          failedRequests: 0,
+          lastError: "",
+          statusError: "",
+          appPath: "/Applications/CC Switch.app",
+          databasePath: "",
+        },
+        providers: [],
+        log: null,
+      },
     };
   }
 
@@ -238,10 +261,14 @@
   let diffModal = null;
   const nativeRouteFetchWaiters = new Map();
   let nativeRouteFetchSequence = 0;
-  const localNativeRoutes = new Set(["openDot", "openLibrary", "webScheduled", "webPlugins"]);
+  const localNativeRoutes = new Set(["openDot", "openLibrary", "webScheduled", "webPlugins", "oauthBridge"]);
   let libraryQueryDraft = "";
   let pluginQueryDraft = "";
   let scheduledDraft = { title: "", prompt: "", schedule: "" };
+  let oauthBridgeLastRefresh = 0;
+  let oauthBridgeEditor = null;
+  let oauthBridgeLogTarget = null;
+  let oauthBridgeDeleteId = "";
   const nativeRouteData = {
     openLibrary: { loading: false, loaded: false, error: "", items: [], query: "" },
     webScheduled: { loading: false, loaded: false, error: "", items: [], creating: false },
@@ -763,6 +790,12 @@
       nativeRoute = route;
       renderSidebar();
       renderMain();
+      if (route === "oauthBridge") {
+        requestAnimationFrame(() => {
+          const scroller = document.querySelector(".oauth-bridge-content");
+          if (scroller) scroller.scrollTop = 0;
+        });
+      }
       loadLocalNativeRoute(route);
       return;
     }
@@ -776,6 +809,13 @@
     if (!nativeRoute) return;
     const previousRoute = nativeRoute;
     nativeRoute = null;
+    if (previousRoute === "oauthBridge") {
+      const hadLog = Boolean(oauthBridgeLogTarget);
+      oauthBridgeEditor = null;
+      oauthBridgeLogTarget = null;
+      oauthBridgeDeleteId = "";
+      if (hadLog) send("oauthBridgeClearLogs");
+    }
     if (!localNativeRoutes.has(previousRoute)) send("hideNativeRoute");
     renderSidebar();
     renderMain();
@@ -849,6 +889,13 @@
   async function loadLocalNativeRoute(route, options = {}) {
     if (route === "openDot") {
       if (!state.dot?.isLoaded && !state.dot?.isLoading) send("openDot");
+      return;
+    }
+    if (route === "oauthBridge") {
+      const now = Date.now();
+      if (!options.force && now - oauthBridgeLastRefresh < 2500) return;
+      oauthBridgeLastRefresh = now;
+      send("oauthBridgeRefresh");
       return;
     }
     if (route === "openLibrary") {
@@ -1480,6 +1527,11 @@
     state.runtimes = Array.isArray(next?.runtimes) ? next.runtimes : [];
     state.threadSearch = Object.assign(emptyState().threadSearch, next?.threadSearch || {});
     state.capabilities = Object.assign(emptyState().capabilities, next?.capabilities || {});
+    state.oauthBridge = Object.assign(emptyState().oauthBridge, next?.oauthBridge || {});
+    state.oauthBridge.ccSwitch = Object.assign(
+      emptyState().oauthBridge.ccSwitch,
+      next?.oauthBridge?.ccSwitch || {}
+    );
     state.externalAgent = Object.assign(emptyState().externalAgent, next?.externalAgent || {});
     state.git = Object.assign(emptyState().git, next?.git || {});
     if (state.selectedThreadID && envMenu) {
@@ -1542,6 +1594,11 @@
   window.__nativeActionResult = (result) => {
     if (!result) return;
     if (!result.ok) {
+      if (result.action === "oauthBridgeSaveService") {
+        document.querySelectorAll('[data-action="oauthBridgeSubmitEditor"]').forEach((button) => {
+          button.disabled = false;
+        });
+      }
       toast(result.error || "操作失败", "error");
       return;
     }
@@ -1556,6 +1613,15 @@
       renameThread: "会话已重命名",
       forkThread: "已创建会话副本",
       deleteThreadConfirmed: "会话已删除",
+      oauthBridgeSaveService: "桥接服务已保存",
+      oauthBridgeDeleteService: "桥接服务已删除",
+      oauthBridgeStartService: "桥接服务已启动",
+      oauthBridgeStopService: "桥接服务已停止",
+      oauthBridgeRestartService: "桥接服务已重启",
+      oauthBridgeRefreshModels: "模型目录已刷新",
+      oauthBridgeRefreshOAuth: "OAuth 会话已刷新",
+      oauthBridgeSyncProvider: "CC Switch 供应商已同步",
+      oauthBridgeSwitchProvider: "CC Switch 供应商已切换",
     };
     toast(messages[result.action] || "操作完成", "ok");
     if (result.action === "installPlugin") {
@@ -1588,6 +1654,14 @@
     } else if (result.action === "deleteThreadConfirmed") {
       deleteThreadId = null;
       localModal = null;
+      renderModal();
+    } else if (result.action === "oauthBridgeSaveService") {
+      oauthBridgeEditor = null;
+      renderModal();
+    } else if (result.action === "oauthBridgeDeleteService") {
+      localModal = null;
+      oauthBridgeDeleteId = "";
+      oauthBridgeLogTarget = null;
       renderModal();
     }
     render();
@@ -1707,6 +1781,10 @@
     const dotWasFocused = active?.id === "dot-message-input";
     const dotSelectionStart = dotWasFocused ? active.selectionStart : null;
     const dotSelectionEnd = dotWasFocused ? active.selectionEnd : null;
+    const oauthBridgeFieldWasFocused = Boolean(active?.id?.startsWith("oauth-bridge-field-"));
+    const oauthBridgeFieldID = oauthBridgeFieldWasFocused ? active.id : "";
+    const oauthBridgeFieldSelectionStart = oauthBridgeFieldWasFocused ? active.selectionStart : null;
+    const oauthBridgeFieldSelectionEnd = oauthBridgeFieldWasFocused ? active.selectionEnd : null;
 
     const app = $("#app");
     app.classList.toggle("sidebar-collapsed", sidebarCollapsed);
@@ -1760,6 +1838,17 @@
         try { dotInput.setSelectionRange(dotSelectionStart, dotSelectionEnd); } catch (_) {}
       }
     }
+    if (oauthBridgeFieldID) {
+      const oauthBridgeInput = document.getElementById(oauthBridgeFieldID);
+      if (oauthBridgeInput) {
+        oauthBridgeInput.focus();
+        try {
+          if (Number.isInteger(oauthBridgeFieldSelectionStart) && Number.isInteger(oauthBridgeFieldSelectionEnd)) {
+            oauthBridgeInput.setSelectionRange(oauthBridgeFieldSelectionStart, oauthBridgeFieldSelectionEnd);
+          }
+        } catch (_) {}
+      }
+    }
     syncNativeRouteInset();
   }
 
@@ -1798,6 +1887,9 @@
       </button>
       <button class="nav-item ${nativeRoute === "webPlugins" ? "active" : ""}" data-action="webPlugins">
         ${icons.plugin}<span class="nav-label">插件</span>
+      </button>
+      <button class="nav-item ${nativeRoute === "oauthBridge" ? "active" : ""}" data-action="oauthBridge">
+        ${icons.oauthBridge}<span class="nav-label">OAuth 桥接</span>
       </button>
       <button class="nav-item" data-action="openMore">
         ${icons.more}<span class="nav-label">更多</span>
@@ -2423,11 +2515,538 @@
     `;
   }
 
+  function oauthBridgeTime(value) {
+    const numeric = Number(value || 0);
+    if (!Number.isFinite(numeric) || numeric <= 0) return "未获取";
+    const milliseconds = numeric > 100000000000 ? numeric : numeric * 1000;
+    const date = new Date(milliseconds);
+    if (Number.isNaN(date.getTime())) return "未获取";
+    const pad = (part) => String(part).padStart(2, "0");
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function oauthBridgeRemaining(value) {
+    const numeric = Number(value || 0);
+    if (!Number.isFinite(numeric) || numeric <= 0) return "";
+    const milliseconds = numeric > 100000000000 ? numeric : numeric * 1000;
+    const seconds = Math.floor((milliseconds - Date.now()) / 1000);
+    if (seconds <= 0) return "已过期";
+    if (seconds >= 3600) {
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      return `${hours} 小时 ${minutes} 分钟后`;
+    }
+    return `${Math.max(1, Math.floor(seconds / 60))} 分钟后`;
+  }
+
+  function oauthBridgeStatusTone(service) {
+    if (service.running && service.authenticated) return "success";
+    if (service.running) return "warning";
+    return "neutral";
+  }
+
+  function oauthBridgeRandomKey() {
+    const bytes = new Uint8Array(8);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+    }
+    return `local-chatgpt-plus-oauth-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  function oauthBridgeDefaultEditor() {
+    const bridge = state.oauthBridge || {};
+    const services = bridge.services || [];
+    const providers = bridge.providers || [];
+    const template = services[0] || {};
+    const usedPorts = new Set([
+      Number(bridge.ccSwitch?.proxyPort || 15721),
+      ...services.map((service) => Number(service.port)).filter((port) => Number.isFinite(port)),
+    ]);
+    let port = 15722;
+    while (usedPorts.has(port) || port === 15721) port += 1;
+    const usedProviderIDs = new Set([
+      ...services.map((service) => service.ccSwitchProviderId).filter(Boolean),
+      ...providers.map((provider) => provider.id).filter(Boolean),
+    ]);
+    let providerID = "chatgpt-plus-oauth";
+    let suffix = 2;
+    while (usedProviderIDs.has(providerID)) {
+      providerID = `chatgpt-plus-oauth-${suffix}`;
+      suffix += 1;
+    }
+    const name = providerID === "chatgpt-plus-oauth" ? "ChatGPT Plus OAuth" : `ChatGPT Plus OAuth ${suffix - 1}`;
+    return {
+      mode: "add",
+      serviceId: "",
+      name,
+      host: "127.0.0.1",
+      port: String(port),
+      apiKey: oauthBridgeRandomKey(),
+      apiKeyHint: "",
+      nodePath: template.nodePath || "",
+      scriptPath: template.scriptPath || "",
+      autoStart: true,
+      defaultModel: template.defaultModel || "gpt-6.3-astra",
+      upstreamBaseUrl: template.upstreamBaseUrl || "https://api.openai.com/v1",
+      ccSwitchProviderId: providerID,
+      ccSwitchProviderName: name,
+      launchAgentLabel: "",
+      stdoutPath: "",
+      stderrPath: "",
+    };
+  }
+
+  function oauthBridgeEditorFromService(service) {
+    return {
+      mode: "edit",
+      serviceId: service.id,
+      name: service.name || "",
+      host: service.host || "127.0.0.1",
+      port: String(service.port || ""),
+      apiKey: "",
+      apiKeyHint: service.apiKeyHint || "",
+      nodePath: service.nodePath || "",
+      scriptPath: service.scriptPath || "",
+      autoStart: Boolean(service.autoStart),
+      defaultModel: service.defaultModel || "gpt-6.3-astra",
+      upstreamBaseUrl: service.upstreamBaseUrl || "https://api.openai.com/v1",
+      ccSwitchProviderId: service.ccSwitchProviderId || "",
+      ccSwitchProviderName: service.ccSwitchProviderName || service.name || "",
+      launchAgentLabel: service.launchAgentLabel || "",
+      stdoutPath: service.stdoutPath || "",
+      stderrPath: service.stderrPath || "",
+    };
+  }
+
+  function renderOAuthBridgeOverview(data) {
+    const auth = state.auth || {};
+    const services = data.services || [];
+    const authenticatedServices = services.filter((service) => service.authenticated);
+    const runningServices = services.filter((service) => service.running);
+    const primaryService = authenticatedServices[0] || services[0] || null;
+    const ccSwitch = data.ccSwitch || {};
+    const modelCount = new Set(services.flatMap((service) => (service.models || []).map((model) => model.model))).size;
+    const accountName = auth.email || auth.name || primaryService?.oauthEmail || primaryService?.oauthName || "未登录 ChatGPT";
+    const plan = auth.planType || primaryService?.oauthPlanType || "";
+    const expiresAt = primaryService?.oauthExpiresAt || null;
+    const expiresText = expiresAt ? `${oauthBridgeTime(expiresAt)}（${oauthBridgeRemaining(expiresAt)}）` : "未获取到期时间";
+    return `
+      <div class="oauth-bridge-overview-grid">
+        <section class="oauth-bridge-overview-card">
+          <div class="oauth-bridge-overview-title">${icons.user}<span>ChatGPT OAuth</span></div>
+          <div class="oauth-bridge-overview-main">${esc(accountName)}</div>
+          <div class="oauth-bridge-overview-meta">${esc(auth.statusText || (auth.isAuthenticated ? "已登录" : "未登录"))}${plan ? `，${esc(plan)}` : ""}</div>
+          <div class="oauth-bridge-overview-line">
+            <span class="oauth-bridge-badge ${authenticatedServices.length ? "success" : "warning"}">桥接 OAuth ${authenticatedServices.length}/${services.length || 0} 可用</span>
+            <span class="oauth-bridge-muted">${esc(expiresText)}</span>
+          </div>
+          <div class="oauth-bridge-overview-actions">
+            <button class="ghost-btn compact" data-action="oauthBridgeReauthorize" ${auth.isSigningIn ? "disabled" : ""}>${auth.isSigningIn ? "正在授权…" : "重新授权 OAuth"}</button>
+          </div>
+        </section>
+        <section class="oauth-bridge-overview-card">
+          <div class="oauth-bridge-overview-title">${icons.oauthBridge}<span>桥接服务</span></div>
+          <div class="oauth-bridge-overview-main">${runningServices.length} / ${services.length} 运行中</div>
+          <div class="oauth-bridge-overview-meta">${modelCount} 个模型已缓存到管理目录</div>
+          <div class="oauth-bridge-overview-line">
+            <span class="oauth-bridge-badge ${runningServices.length ? "success" : "neutral"}">${runningServices.length ? "桥接在线" : "桥接已停止"}</span>
+            <span class="oauth-bridge-muted">${authenticatedServices.length} 个服务已拿到 OAuth 会话</span>
+          </div>
+          <div class="oauth-bridge-overview-actions">
+            <button class="ghost-btn compact" data-action="oauthBridgeAdd">${icons.plus}<span>添加桥接服务</span></button>
+          </div>
+        </section>
+        <section class="oauth-bridge-overview-card">
+          <div class="oauth-bridge-overview-title">${icons.cloudSwap}<span>CC Switch</span></div>
+          <div class="oauth-bridge-overview-main">${esc(ccSwitch.currentProviderName || ccSwitch.currentProviderId || "未检测到当前供应商")}</div>
+          <div class="oauth-bridge-overview-meta">本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}${ccSwitch.running ? "，代理运行中" : "，代理未运行"}</div>
+          <div class="oauth-bridge-overview-line">
+            <span class="oauth-bridge-badge ${ccSwitch.running ? "success" : "neutral"}">${ccSwitch.running ? "代理在线" : "代理离线"}</span>
+            <span class="oauth-bridge-muted">请求 ${Number(ccSwitch.totalRequests || 0)} 次，成功 ${Number(ccSwitch.successRequests || 0)} 次</span>
+          </div>
+          <div class="oauth-bridge-overview-actions">
+            <button class="ghost-btn compact" data-action="oauthBridgeLoadLogs" data-service-id="__ccswitch__" data-stream="ccswitch">查看 CC Switch 日志</button>
+            <button class="ghost-btn compact" data-action="oauthBridgeOpenCCSwitch">打开 CC Switch</button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderOAuthBridgeServiceCard(service, busy) {
+    const models = service.models || [];
+    const running = Boolean(service.running);
+    const authenticated = Boolean(service.authenticated);
+    const linkedProviderID = service.linkedProviderId || service.ccSwitchProviderId || "";
+    const logOpen = oauthBridgeLogTarget?.serviceId === service.id;
+    const warning = (service.error && service.loaded) || service.oauthError || "";
+    const modelItems = models.map((model) => `
+      <span class="oauth-bridge-model-chip" title="${escAttr(model.model)}">
+        <strong>${esc(model.displayName || model.model)}</strong>
+        <span>${esc(model.model)}</span>
+      </span>
+    `).join("");
+    return `
+      <article class="oauth-bridge-card" data-service-id="${escAttr(service.id)}">
+        <div class="oauth-bridge-card-head">
+          <div class="oauth-bridge-card-title">
+            <span class="oauth-bridge-status-dot ${running ? "online" : "offline"}" aria-hidden="true"></span>
+            <div>
+              <h3>${esc(service.name || "未命名桥接服务")}</h3>
+              <p>${esc(service.host || "127.0.0.1")}:${esc(service.port || "")} · ${esc(service.url || "")}</p>
+            </div>
+          </div>
+          <div class="oauth-bridge-badge-row">
+            <span class="oauth-bridge-badge ${running ? "success" : "neutral"}">${running ? "运行中" : "已停止"}</span>
+            <span class="oauth-bridge-badge ${authenticated ? "success" : "warning"}">${authenticated ? "OAuth 已授权" : "OAuth 未授权"}</span>
+            ${service.linkedProviderCurrent ? '<span class="oauth-bridge-badge accent">CC Switch 当前</span>' : ""}
+            ${service.linkedProviderExists && !service.linkedProviderKeyHealthy ? '<span class="oauth-bridge-badge danger">本地密钥不一致</span>' : ""}
+          </div>
+        </div>
+        ${warning ? `<div class="oauth-bridge-card-alert">${esc(warning)}</div>` : ""}
+        <div class="oauth-bridge-metrics">
+          <div><span>本地端口</span><strong>${esc(service.port || "—")}</strong></div>
+          <div><span>进程状态</span><strong>${service.pid ? `PID ${esc(service.pid)}` : (running ? "运行中" : "未运行")}</strong></div>
+          <div><span>OAuth 套餐</span><strong>${esc(service.oauthPlanType || (authenticated ? "已授权" : "未授权"))}</strong></div>
+          <div><span>OAuth 到期</span><strong>${esc(service.oauthExpiresAt ? oauthBridgeTime(service.oauthExpiresAt) : "未获取")}</strong></div>
+          <div><span>模型数量</span><strong>${models.length}</strong></div>
+          <div><span>本地密钥</span><strong>${esc(service.apiKeyConfigured ? (service.apiKeyHint || "已配置") : "未配置")}</strong></div>
+          <div><span>CC Switch 供应商</span><strong>${esc(service.linkedProviderName || service.ccSwitchProviderName || "未关联")}</strong></div>
+          <div><span>健康状态</span><strong>${service.reachable ? "端口正常" : (service.error || "不可达")}</strong></div>
+        </div>
+        ${models.length ? `
+          <details class="oauth-bridge-models">
+            <summary>查看模型目录（${models.length}）</summary>
+            <div class="oauth-bridge-model-list">${modelItems}</div>
+          </details>
+        ` : ""}
+        <div class="oauth-bridge-card-actions">
+          <button class="ghost-btn compact" data-action="${running ? "oauthBridgeStopService" : "oauthBridgeStartService"}" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>${running ? "停止" : "启动"}</button>
+          ${running ? `<button class="ghost-btn compact" data-action="oauthBridgeRestartService" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>重启</button>` : ""}
+          <button class="ghost-btn compact" data-action="oauthBridgeRefreshModels" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新模型</button>
+          <button class="ghost-btn compact" data-action="oauthBridgeRefreshOAuth" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新 OAuth</button>
+          <button class="ghost-btn compact ${logOpen ? "active" : ""}" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(service.id)}" data-stream="stdout">桥接日志</button>
+          ${service.linkedProviderExists ? `
+            <button class="primary-btn compact" data-action="oauthBridgeSwitchProvider" data-provider-id="${escAttr(linkedProviderID)}" data-force="${service.linkedProviderCurrent ? "true" : "false"}" ${busy ? "disabled" : ""} title="${service.linkedProviderCurrent ? "重启 CC Switch 并应用当前桥接配置" : "切换 CC Switch 到该桥接供应商"}">
+              ${service.linkedProviderCurrent ? "应用配置" : "切换到该供应商"}
+            </button>
+          ` : (service.ccSwitchProviderId ? `<button class="ghost-btn compact" data-action="oauthBridgeSyncProvider" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>同步到 CC Switch</button>` : "")}
+          <button class="ghost-btn compact" data-action="oauthBridgeEdit" data-service-id="${escAttr(service.id)}">编辑</button>
+          <button class="ghost-btn compact danger" data-action="oauthBridgeDelete" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>删除</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderOAuthBridgeProvidersSection(data, busy) {
+    const ccSwitch = data.ccSwitch || {};
+    const providers = data.providers || [];
+    return `
+      <div class="oauth-bridge-section-head">
+        <div>
+          <h2>CC Switch 供应商</h2>
+          <p>从当前管理页直接切换 Codex 的 CC Switch 供应商，切换时会短暂重启 CC Switch。</p>
+        </div>
+        <span class="oauth-bridge-section-meta">本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}</span>
+      </div>
+      ${ccSwitch.statusError && !ccSwitch.running ? `<div class="oauth-bridge-inline-note">${esc(ccSwitch.statusError)}</div>` : ""}
+      <div class="oauth-bridge-provider-list">
+        ${providers.length ? providers.map((provider) => {
+          const lockedOfficial = provider.category === "official" && !provider.hasAPIKey;
+          return `
+            <div class="oauth-bridge-provider-row ${provider.isCurrent ? "current" : ""}">
+              <div class="oauth-bridge-provider-main">
+                <div class="oauth-bridge-provider-name-row">
+                  <strong>${esc(provider.name || provider.id)}</strong>
+                  ${provider.isCurrent ? '<span class="oauth-bridge-badge success">当前供应商</span>' : ""}
+                  ${provider.linkedServiceId ? '<span class="oauth-bridge-badge subtle">桥接服务</span>' : ""}
+                </div>
+                <div class="oauth-bridge-provider-meta">
+                  <span>${esc(provider.id)}</span>
+                  <span>${esc(provider.baseURL || "官方默认地址")}</span>
+                  <span>模型 ${esc(provider.model || "默认")}</span>
+                </div>
+              </div>
+              <div class="oauth-bridge-provider-action">
+                ${provider.isCurrent
+                  ? '<span class="oauth-bridge-current-label">使用中</span>'
+                  : `<button class="ghost-btn compact" data-action="oauthBridgeSwitchProvider" data-provider-id="${escAttr(provider.id)}" data-force="false" ${busy || lockedOfficial ? "disabled" : ""} title="${lockedOfficial ? "官方账号供应商请在 CC Switch 中切换" : "切换 CC Switch 供应商"}">${lockedOfficial ? "请在 CC Switch 中切换" : "切换"}</button>`}
+              </div>
+            </div>
+          `;
+        }).join("") : '<div class="oauth-bridge-empty-inline">未读取到 Codex 供应商</div>'}
+      </div>
+    `;
+  }
+
+  function renderOAuthBridgeLogPanel() {
+    if (!oauthBridgeLogTarget) return "";
+    const target = oauthBridgeLogTarget;
+    const data = state.oauthBridge || {};
+    const log = data.log;
+    const matching = log && log.serviceId === target.serviceId && log.stream === target.stream;
+    const service = (data.services || []).find((item) => item.id === target.serviceId);
+    const isCCSwitch = target.serviceId === "__ccswitch__" || target.stream === "ccswitch";
+    const title = isCCSwitch ? "CC Switch 日志" : `${service?.name || target.serviceId || "桥接服务"} 日志`;
+    const streamTabs = isCCSwitch ? "" : `
+      <button class="oauth-bridge-log-tab ${target.stream === "stdout" ? "active" : ""}" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(target.serviceId)}" data-stream="stdout">stdout</button>
+      <button class="oauth-bridge-log-tab ${target.stream === "stderr" ? "active" : ""}" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(target.serviceId)}" data-stream="stderr">stderr</button>
+    `;
+    const text = matching
+      ? (log.text || (log.error ? "" : "（暂无日志）"))
+      : "正在加载日志…";
+    return `
+      <section class="oauth-bridge-log-card" id="oauth-bridge-log-panel">
+        <div class="oauth-bridge-log-head">
+          <div class="oauth-bridge-log-title">${icons.file}<span>${esc(title)}</span></div>
+          <div class="oauth-bridge-log-actions">
+            ${streamTabs}
+            <button class="ghost-btn compact" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(target.serviceId)}" data-stream="${escAttr(target.stream)}">${icons.refresh}<span>刷新</span></button>
+            <button class="ghost-btn compact" data-action="oauthBridgeCopyLog">${icons.copy}<span>复制</span></button>
+            <button class="ghost-btn compact" data-action="oauthBridgeCloseLog">${icons.x}<span>关闭</span></button>
+          </div>
+        </div>
+        ${matching?.error ? `<div class="oauth-bridge-log-error">${esc(log.error)}</div>` : ""}
+        <pre class="oauth-bridge-log-text">${esc(text)}</pre>
+      </section>
+    `;
+  }
+
+  function renderOAuthBridgeSkeleton() {
+    return `
+      <div class="oauth-bridge-overview-grid" aria-label="正在读取桥接状态">
+        ${Array.from({ length: 3 }, () => `
+          <div class="oauth-bridge-overview-card oauth-bridge-skeleton-card">
+            ${skeletonLine("42%", 13)}
+            ${skeletonLine("66%", 20)}
+            ${skeletonLine("78%", 12)}
+            ${skeletonLine("54%", 12)}
+          </div>
+        `).join("")}
+      </div>
+      <div class="oauth-bridge-section-head">
+        ${skeletonLine("18%", 16)}
+      </div>
+      ${Array.from({ length: 2 }, () => `
+        <div class="oauth-bridge-card oauth-bridge-skeleton-card">
+          <div class="oauth-bridge-card-head">
+            <div class="oauth-bridge-card-title">
+              <span class="skeleton" style="width:12px;height:12px;border-radius:50%"></span>
+              <div>${skeletonLine("180px", 14)}${skeletonLine("260px", 11)}</div>
+            </div>
+            ${skeletonLine("140px", 20)}
+          </div>
+          <div class="oauth-bridge-metrics">
+            ${Array.from({ length: 4 }, () => `<div>${skeletonLine("44%", 11)}${skeletonLine("64%", 16)}</div>`).join("")}
+          </div>
+        </div>
+      `).join("")}
+    `;
+  }
+
+  function renderOAuthBridgePage() {
+    const data = state.oauthBridge || emptyState().oauthBridge;
+    const services = data.services || [];
+    const busy = Boolean(data.operation);
+    const showSkeleton = (!data.loaded && !services.length) || (data.refreshing && !services.length);
+    return `
+      <section class="native-route-page oauth-bridge-page">
+        <header class="native-route-header">
+          <div class="native-route-heading">
+            <span class="native-route-icon">${icons.oauthBridge}</span>
+            <div><h1>OAuth 桥接</h1><p>管理本机 ChatGPT Plus OAuth 桥接服务、本地端口与 CC Switch 供应商</p></div>
+          </div>
+          <div class="native-route-header-actions">
+            <button class="ghost-btn compact" data-action="oauthBridgeOpenCCSwitch">打开 CC Switch</button>
+            <button class="ghost-btn compact" data-action="oauthBridgeRefresh" ${data.refreshing ? "disabled" : ""}>${icons.refresh}<span>${data.refreshing ? "刷新中" : "刷新状态"}</span></button>
+            <button class="primary-btn compact" data-action="oauthBridgeAdd">${icons.plus}<span>添加桥接服务</span></button>
+          </div>
+        </header>
+        <div class="native-route-content oauth-bridge-content">
+          ${data.operation ? `<div class="oauth-bridge-operation" role="status"><span class="oauth-bridge-spinner" aria-hidden="true"></span>${esc(data.operation)}</div>` : ""}
+          ${data.error ? `<div class="oauth-bridge-error" role="alert">${icons.alert}<span>${esc(data.error)}</span></div>` : ""}
+          ${showSkeleton ? renderOAuthBridgeSkeleton() : `
+            ${renderOAuthBridgeOverview(data)}
+            ${renderOAuthBridgeLogPanel()}
+            <div class="oauth-bridge-section-head">
+              <div>
+                <h2>桥接服务</h2>
+                <p>每个服务独立运行在本地回环端口，并通过 ChatGPT Plus OAuth 访问上游模型。</p>
+              </div>
+              <span class="oauth-bridge-section-meta">${services.length} 个服务</span>
+            </div>
+            ${services.length ? services.map((service) => renderOAuthBridgeServiceCard(service, busy)).join("") : `
+              <div class="oauth-bridge-empty">
+                <span class="oauth-bridge-empty-icon">${icons.oauthBridge}</span>
+                <h3>还没有桥接服务</h3>
+                <p>添加一个本地 OAuth 桥接服务后，ChatGPT Plus 会自动创建对应的 CC Switch 供应商配置。</p>
+                <button class="primary-btn compact" data-action="oauthBridgeAdd">${icons.plus}<span>添加桥接服务</span></button>
+              </div>
+            `}
+            ${renderOAuthBridgeProvidersSection(data, busy)}
+          `}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderOAuthBridgeEditorModal() {
+    const editor = oauthBridgeEditor;
+    if (!editor) return "";
+    const isEdit = editor.mode === "edit";
+    const title = isEdit ? "编辑桥接服务" : "添加桥接服务";
+    const applyButton = isEdit && editor.ccSwitchProviderId
+      ? `<button class="primary-btn" data-action="oauthBridgeSubmitEditor" data-apply="true">保存并应用</button>`
+      : "";
+    return `
+      <div class="modal-backdrop">
+        <div class="modal-card oauth-bridge-editor-modal" role="dialog" aria-modal="true" aria-label="${escAttr(title)}">
+          <div class="modal-header">
+            <div class="modal-title">${esc(title)}</div>
+            <button class="icon-btn" data-action="oauthBridgeCloseEditor" title="关闭">${icons.x}</button>
+          </div>
+          <form class="modal-body oauth-bridge-editor-form" data-oauth-bridge-form="1">
+            <div class="oauth-bridge-form-grid">
+              <div class="form-field">
+                <label for="oauth-bridge-field-name">服务名称</label>
+                <input id="oauth-bridge-field-name" class="field" type="text" maxlength="160" value="${escAttr(editor.name || "")}" data-oauth-field="name" autocomplete="off" />
+              </div>
+              <div class="form-field">
+                <label for="oauth-bridge-field-port">本地端口</label>
+                <input id="oauth-bridge-field-port" class="field" type="number" min="1024" max="65535" value="${escAttr(editor.port || "")}" data-oauth-field="port" autocomplete="off" />
+              </div>
+            </div>
+            <div class="oauth-bridge-form-grid">
+              <div class="form-field">
+                <label for="oauth-bridge-field-host">监听地址</label>
+                <input id="oauth-bridge-field-host" class="field" type="text" value="${escAttr(editor.host || "127.0.0.1")}" data-oauth-field="host" autocomplete="off" />
+                <span class="oauth-bridge-field-hint">仅允许本机回环地址：127.0.0.1 或 localhost</span>
+              </div>
+              <div class="form-field">
+                <label for="oauth-bridge-field-defaultModel">默认模型</label>
+                <input id="oauth-bridge-field-defaultModel" class="field" type="text" value="${escAttr(editor.defaultModel || "gpt-6.3-astra")}" data-oauth-field="defaultModel" autocomplete="off" />
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="oauth-bridge-field-head">
+                <label for="oauth-bridge-field-apiKey">本地 API 密钥</label>
+                <button type="button" class="ghost-btn tiny" data-action="oauthBridgeGenerateKey">生成新密钥</button>
+              </div>
+              <input id="oauth-bridge-field-apiKey" class="field" type="password" value="${escAttr(editor.apiKey || "")}" data-oauth-field="apiKey" placeholder="${isEdit ? escAttr(`当前已配置 ${editor.apiKeyHint || ""}，留空保持不变`) : "输入或生成一个本地密钥"}" autocomplete="new-password" />
+              <span class="oauth-bridge-field-hint">密钥仅在本机服务之间使用，不会写入模型请求日志；编辑时留空保持当前密钥。</span>
+            </div>
+            <div class="oauth-bridge-form-grid">
+              <div class="form-field">
+                <label for="oauth-bridge-field-ccSwitchProviderId">CC Switch 供应商 ID</label>
+                <input id="oauth-bridge-field-ccSwitchProviderId" class="field" type="text" value="${escAttr(editor.ccSwitchProviderId || "")}" data-oauth-field="ccSwitchProviderId" placeholder="例如 chatgpt-plus-oauth" autocomplete="off" />
+              </div>
+              <div class="form-field">
+                <label for="oauth-bridge-field-ccSwitchProviderName">CC Switch 供应商名称</label>
+                <input id="oauth-bridge-field-ccSwitchProviderName" class="field" type="text" value="${escAttr(editor.ccSwitchProviderName || "")}" data-oauth-field="ccSwitchProviderName" autocomplete="off" />
+              </div>
+            </div>
+            <label class="oauth-bridge-check">
+              <input type="checkbox" data-oauth-field="autoStart" ${editor.autoStart ? "checked" : ""} />
+              <span>登录后自动启动桥接服务</span>
+            </label>
+            <details class="oauth-bridge-advanced">
+              <summary>高级配置</summary>
+              <div class="oauth-bridge-advanced-body">
+                <div class="form-field">
+                  <label for="oauth-bridge-field-nodePath">Node 可执行文件</label>
+                  <input id="oauth-bridge-field-nodePath" class="field" type="text" value="${escAttr(editor.nodePath || "")}" data-oauth-field="nodePath" autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="oauth-bridge-field-scriptPath">bridge.mjs 路径</label>
+                  <input id="oauth-bridge-field-scriptPath" class="field" type="text" value="${escAttr(editor.scriptPath || "")}" data-oauth-field="scriptPath" autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="oauth-bridge-field-upstreamBaseUrl">上游 API 地址</label>
+                  <input id="oauth-bridge-field-upstreamBaseUrl" class="field" type="text" value="${escAttr(editor.upstreamBaseUrl || "https://api.openai.com/v1")}" data-oauth-field="upstreamBaseUrl" autocomplete="off" />
+                </div>
+                ${isEdit ? `
+                  <div class="oauth-bridge-readonly-grid">
+                    <div><span>服务 ID</span><code>${esc(editor.serviceId || "")}</code></div>
+                    <div><span>LaunchAgent</span><code>${esc(editor.launchAgentLabel || "")}</code></div>
+                    <div><span>stdout 日志</span><code title="${escAttr(editor.stdoutPath || "")}">${esc(editor.stdoutPath || "")}</code></div>
+                    <div><span>stderr 日志</span><code title="${escAttr(editor.stderrPath || "")}">${esc(editor.stderrPath || "")}</code></div>
+                  </div>
+                ` : ""}
+              </div>
+            </details>
+          </form>
+          <div class="modal-footer">
+            <button class="ghost-btn" data-action="oauthBridgeCloseEditor">取消</button>
+            ${applyButton}
+            <button class="primary-btn" data-action="oauthBridgeSubmitEditor" data-apply="false">${isEdit ? "保存" : "添加并启动"}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function syncOAuthBridgeEditorFromForm() {
+    if (!oauthBridgeEditor) return;
+    document.querySelectorAll("[data-oauth-field]").forEach((element) => {
+      const field = element.dataset.oauthField;
+      if (!field) return;
+      oauthBridgeEditor[field] = element.type === "checkbox" ? element.checked : element.value;
+    });
+  }
+
+  function submitOAuthBridgeEditor(applyToCCSwitch = false) {
+    if (!oauthBridgeEditor) return;
+    syncOAuthBridgeEditorFromForm();
+    const editor = oauthBridgeEditor;
+    const name = String(editor.name || "").trim();
+    const host = String(editor.host || "127.0.0.1").trim().toLowerCase();
+    const port = Number(editor.port);
+    const nodePath = String(editor.nodePath || "").trim();
+    const scriptPath = String(editor.scriptPath || "").trim();
+    if (!name) { toast("请输入服务名称", "error"); return; }
+    if (!["127.0.0.1", "localhost"].includes(host)) {
+      toast("监听地址仅支持 127.0.0.1 或 localhost", "error");
+      return;
+    }
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+      toast("端口必须在 1024 到 65535 之间", "error");
+      return;
+    }
+    if (!nodePath || !scriptPath) {
+      toast("请填写有效的 Node 路径和 bridge.mjs 路径", "error");
+      return;
+    }
+    const apiKey = String(editor.apiKey || "").trim();
+    if (editor.mode === "add" && !apiKey) {
+      toast("请填写或生成本地 API 密钥", "error");
+      return;
+    }
+    document.querySelectorAll('[data-action="oauthBridgeSubmitEditor"]').forEach((button) => { button.disabled = true; });
+    send("oauthBridgeSaveService", {
+      serviceId: editor.mode === "edit" ? (editor.serviceId || "") : "",
+      name,
+      host,
+      port,
+      apiKey,
+      nodePath,
+      scriptPath,
+      autoStart: Boolean(editor.autoStart),
+      defaultModel: String(editor.defaultModel || "").trim(),
+      upstreamBaseUrl: String(editor.upstreamBaseUrl || "").trim(),
+      ccSwitchProviderId: String(editor.ccSwitchProviderId || "").trim(),
+      ccSwitchProviderName: String(editor.ccSwitchProviderName || "").trim(),
+      applyToCCSwitch: Boolean(applyToCCSwitch),
+    });
+  }
+
   function renderNativeRoutePage() {
     if (nativeRoute === "openDot") return renderNativeDotPage();
     if (nativeRoute === "openLibrary") return renderNativeLibraryPage();
     if (nativeRoute === "webScheduled") return renderNativeScheduledPage();
     if (nativeRoute === "webPlugins") return renderNativePluginsPage();
+    if (nativeRoute === "oauthBridge") return renderOAuthBridgePage();
     return "";
   }
 
@@ -4868,6 +5487,10 @@
       root.innerHTML = renderCapabilitiesModal();
       return;
     }
+    if (oauthBridgeEditor) {
+      root.innerHTML = renderOAuthBridgeEditorModal();
+      return;
+    }
     if (localModal) {
       root.innerHTML = renderLocalModal();
       return;
@@ -5483,6 +6106,25 @@
             <div class="modal-footer">
               <button class="ghost-btn" data-action="closeLocalModal">取消</button>
               <button class="ghost-btn danger" data-action="confirmDeleteProject" data-project-id="${escAttr(deleteProjectId || "")}">删除项目</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (localModal === "deleteOAuthBridge") {
+      const service = (state.oauthBridge?.services || []).find((item) => item.id === oauthBridgeDeleteId);
+      const name = service?.name || oauthBridgeDeleteId || "未命名桥接服务";
+      const current = Boolean(service?.linkedProviderCurrent);
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-card small">
+            <div class="modal-header"><div class="modal-title">删除桥接服务</div><button class="icon-btn" data-action="oauthBridgeCloseDelete">${icons.x}</button></div>
+            <div class="modal-body">
+              <div class="cap-desc">确认删除桥接服务“${esc(name)}”？该操作会停止服务并删除本地配置与 LaunchAgent。${current ? "当前 CC Switch 正在使用该供应商，请先切换到其他供应商后再删除。" : "由该服务创建且未被使用的 CC Switch 供应商也会一并移除。"}</div>
+            </div>
+            <div class="modal-footer">
+              <button class="ghost-btn" data-action="oauthBridgeCloseDelete">取消</button>
+              <button class="ghost-btn danger" data-action="oauthBridgeConfirmDelete" data-service-id="${escAttr(oauthBridgeDeleteId || "")}" ${current ? "disabled" : ""}>删除桥接服务</button>
             </div>
           </div>
         </div>
@@ -6247,7 +6889,7 @@
       "refreshDot", "openDotWeb", "sendDotMessage", "refreshNativeRoute", "toggleNativeScheduledForm",
       "toggleScheduledTask", "deleteScheduledTask", "installWebPlugin", "uninstallWebPlugin",
     ]);
-    if (nativeRoute && !nativeRouteActions.has(action)) {
+    if (nativeRoute && !nativeRouteActions.has(action) && !action.startsWith("oauthBridge")) {
       closeNativeRoute();
     }
     const projectId = target.dataset.projectId || "";
@@ -6973,6 +7615,7 @@
       case "openLibrary":
       case "webScheduled":
       case "webPlugins":
+      case "oauthBridge":
         openNativeRoute(action);
         break;
       case "refreshNativeRoute": {
@@ -7034,6 +7677,105 @@
       case "openUsageSettings":
         openNativeRoute("usageSettings");
         break;
+      case "oauthBridgeRefresh":
+        oauthBridgeLastRefresh = Date.now();
+        send("oauthBridgeRefresh");
+        break;
+      case "oauthBridgeAdd":
+        oauthBridgeEditor = oauthBridgeDefaultEditor();
+        renderModal();
+        setTimeout(() => $("#oauth-bridge-field-name")?.focus(), 0);
+        break;
+      case "oauthBridgeEdit": {
+        const serviceId = target.dataset.serviceId || "";
+        const service = (state.oauthBridge?.services || []).find((item) => item.id === serviceId);
+        if (!service) break;
+        oauthBridgeEditor = oauthBridgeEditorFromService(service);
+        renderModal();
+        setTimeout(() => $("#oauth-bridge-field-name")?.focus(), 0);
+        break;
+      }
+      case "oauthBridgeCloseEditor":
+        oauthBridgeEditor = null;
+        renderModal();
+        break;
+      case "oauthBridgeGenerateKey":
+        if (!oauthBridgeEditor) break;
+        syncOAuthBridgeEditorFromForm();
+        oauthBridgeEditor.apiKey = oauthBridgeRandomKey();
+        renderModal();
+        break;
+      case "oauthBridgeSubmitEditor":
+        submitOAuthBridgeEditor(target.dataset.apply === "true");
+        break;
+      case "oauthBridgeStartService":
+      case "oauthBridgeStopService":
+      case "oauthBridgeRestartService":
+      case "oauthBridgeRefreshModels":
+      case "oauthBridgeRefreshOAuth":
+      case "oauthBridgeSyncProvider": {
+        const serviceId = target.dataset.serviceId || "";
+        if (!serviceId) break;
+        send(action, { serviceId });
+        break;
+      }
+      case "oauthBridgeSwitchProvider": {
+        const providerId = target.dataset.providerId || "";
+        if (!providerId) break;
+        send("oauthBridgeSwitchProvider", {
+          providerId,
+          forceRestart: target.dataset.force === "true",
+        });
+        break;
+      }
+      case "oauthBridgeLoadLogs": {
+        const serviceId = target.dataset.serviceId || "";
+        const stream = target.dataset.stream || "stdout";
+        if (!serviceId) break;
+        oauthBridgeLogTarget = { serviceId, stream };
+        send("oauthBridgeLoadLogs", oauthBridgeLogTarget);
+        renderMain();
+        break;
+      }
+      case "oauthBridgeCopyLog": {
+        const text = state.oauthBridge?.log?.text || "";
+        if (!text) {
+          toast("没有可复制的日志", "error");
+          break;
+        }
+        send("copyText", { text });
+        toast("已复制日志", "ok");
+        break;
+      }
+      case "oauthBridgeCloseLog": {
+        const hadLog = Boolean(oauthBridgeLogTarget);
+        oauthBridgeLogTarget = null;
+        if (hadLog) send("oauthBridgeClearLogs");
+        renderMain();
+        break;
+      }
+      case "oauthBridgeDelete":
+        oauthBridgeDeleteId = target.dataset.serviceId || "";
+        localModal = "deleteOAuthBridge";
+        renderModal();
+        break;
+      case "oauthBridgeCloseDelete":
+        localModal = null;
+        oauthBridgeDeleteId = "";
+        renderModal();
+        break;
+      case "oauthBridgeConfirmDelete": {
+        const serviceId = target.dataset.serviceId || oauthBridgeDeleteId || "";
+        if (!serviceId) break;
+        send("oauthBridgeDeleteService", { serviceId });
+        break;
+      }
+      case "oauthBridgeReauthorize":
+        send("oauthBridgeReauthorize");
+        break;
+      case "oauthBridgeOpenCCSwitch":
+        send("oauthBridgeOpenCCSwitch");
+        break;
       case "localDot":
         localModal = "dot";
         dotDraft = "";
@@ -7042,6 +7784,7 @@
         break;
       case "closeLocalModal":
         if (localModal === "dot") send("closeDot");
+        if (localModal === "deleteOAuthBridge") oauthBridgeDeleteId = "";
         localModal = null;
         renderModal();
         break;
@@ -7229,6 +7972,11 @@
   document.addEventListener("input", (event) => {
     const target = event.target;
     if (!target) return;
+    if (target.matches?.("[data-oauth-field]") && oauthBridgeEditor) {
+      const field = target.dataset.oauthField;
+      if (field) oauthBridgeEditor[field] = target.type === "checkbox" ? target.checked : target.value;
+      return;
+    }
     if (target.id === "composer-input") {
       composerDraft = target.value;
       slashMenuDismissed = false;
@@ -7350,6 +8098,11 @@
 
   document.addEventListener("change", (event) => {
     const target = event.target;
+    if (target?.matches?.("[data-oauth-field]") && oauthBridgeEditor) {
+      const field = target.dataset.oauthField;
+      if (field) oauthBridgeEditor[field] = target.type === "checkbox" ? target.checked : target.value;
+      return;
+    }
     if (target?.matches?.("[data-external-index]")) {
       const index = Number(target.dataset.externalIndex);
       if (Number.isInteger(index) && index >= 0) {
@@ -7384,6 +8137,11 @@
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
+    if (form.dataset.oauthBridgeForm === "1") {
+      event.preventDefault();
+      submitOAuthBridgeEditor(false);
+      return;
+    }
     if (form.dataset.routeSearch === "openLibrary") {
       event.preventDefault();
       nativeRouteData.openLibrary.query = libraryQueryDraft.trim();

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 private struct SIWCTokenResponse {
@@ -457,10 +458,46 @@ final class SIWCAuthManager {
         }
     }
 
+    func bridgeSession(
+        forceRefresh: Bool,
+        completion: @escaping (Result<SIWCConnection, Error>) -> Void
+    ) {
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                guard let connection = try self.refreshIfNeededSync(
+                    force: forceRefresh,
+                    removeIfInvalidated: false
+                ) else {
+                    throw SIWCError("ChatGPT Plus 尚未登录", code: "not_signed_in")
+                }
+                DispatchQueue.main.async { completion(.success(connection)) }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
+    }
+
     private func refreshIfNeededSync(
         force: Bool,
         removeIfInvalidated: Bool = true
     ) throws -> SIWCConnection? {
+        let supportDirectory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("ChatGPT Plus", isDirectory: true)
+        try? FileManager.default.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
+        let lockPath = supportDirectory.appendingPathComponent("oauth-refresh.lock").path
+        let lockFD = open(lockPath, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+        if lockFD >= 0 {
+            flock(lockFD, LOCK_EX)
+        }
+        defer {
+            if lockFD >= 0 {
+                flock(lockFD, LOCK_UN)
+                close(lockFD)
+            }
+        }
         guard let current = currentConnection() else { return nil }
         return try refreshConnectionSync(
             current,

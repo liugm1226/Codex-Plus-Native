@@ -332,6 +332,64 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
             model.refreshRateLimits()
         case "refreshConfig":
             model.refreshConfig()
+        case "oauthBridgeRefresh":
+            model.oauthBridgeManager.refreshAll()
+        case "oauthBridgeSaveService":
+            model.oauthBridgeManager.saveService(payload: payload) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeDeleteService":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.deleteService(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeStartService":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.startService(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeStopService":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.stopService(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeRestartService":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.restartService(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeRefreshModels":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.refreshModels()
+            model.oauthBridgeManager.refreshModels(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeRefreshOAuth":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.refreshOAuthSession(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeSyncProvider":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            model.oauthBridgeManager.syncProviderForService(serviceID: serviceID) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeSwitchProvider":
+            let providerID = (payload["providerId"] as? String) ?? ""
+            let forceRestart = (payload["forceRestart"] as? Bool) ?? false
+            model.oauthBridgeManager.switchCCSwitchProvider(to: providerID, forceRestart: forceRestart) { [weak self] error in
+                self?.pushActionResult(action: action, error: error)
+            }
+        case "oauthBridgeLoadLogs":
+            let serviceID = (payload["serviceId"] as? String) ?? ""
+            let stream = (payload["stream"] as? String) ?? "stdout"
+            model.oauthBridgeManager.loadLogs(serviceID: serviceID, stream: stream)
+        case "oauthBridgeClearLogs":
+            model.oauthBridgeManager.clearLogs()
+        case "oauthBridgeReauthorize":
+            model.reauthorizeChatGPTPlan()
+        case "oauthBridgeOpenCCSwitch":
+            openCCSwitchApp()
         case "saveGlobalInstructions":
             let text = (payload["text"] as? String) ?? ""
             model.saveGlobalInstructions(text) { [weak self] error in
@@ -911,6 +969,22 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
         webView.evaluateJavaScript("window.__nativeToast && window.__nativeToast(JSON.parse(\(literal)));", completionHandler: nil)
     }
 
+    private func openCCSwitchApp() {
+        let url = URL(fileURLWithPath: "/Applications/CC Switch.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            toastInfo("未找到 /Applications/CC Switch.app")
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                self?.toastInfo("打开 CC Switch 失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
     private func jsonStringLiteral(_ value: String) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: [value], options: []),
               let text = String(data: data, encoding: .utf8) else {
@@ -1301,6 +1375,7 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
                 "error": model.capabilitiesError ?? "",
                 "isPresented": model.isCapabilitiesPresented,
             ],
+            "oauthBridge": model.oauthBridgeSnapshot,
         ]
     }
 }

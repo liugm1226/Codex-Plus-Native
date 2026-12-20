@@ -59,7 +59,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 ## 项目状态
 
 - 平台：macOS 13+
-- 当前版本：`0.6.4 (28)`
+- 当前版本：`0.6.6 (30)`
 - 主要语言：Swift、JavaScript、HTML、CSS
 - 仓库内容：源码、资源、构建脚本、测试与脱敏预览页
 - 不包含：账号令牌、API Key、本机私钥、个人备份、已签名 `.app`、第三方签名工具二进制
@@ -91,6 +91,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 - 资料空间
 - 定时任务
 - 插件
+- OAuth 桥接：管理本机桥接服务、OAuth 会话、模型目录、本地端口、CC Switch 供应商切换与日志查看
 - 本地文件预览与内嵌可视化宿主
 
 ## 架构
@@ -100,6 +101,7 @@ Sources/
 ├── App/                  AppKit/WebKit 应用层、窗口、账号、通知与状态桥
 │   ├── AppModel.swift
 │   ├── WebUIView.swift
+│   ├── OAuthBridgeManager.swift
 │   ├── TaskNotificationManager.swift
 │   └── ...
 ├── Core/                 Codex 数据模型、RPC 客户端与未读状态跟踪

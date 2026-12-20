@@ -143,6 +143,7 @@ final class AppModel: ObservableObject {
     private var sleepActivity: NSObjectProtocol?
     private let dotClient = DotClient()
     private let webQuotaClient = ChatGPTWebQuotaClient()
+    let oauthBridgeManager = OAuthBridgeManager()
     private var dotRoomID: String?
     private var dotRefreshTimer: Timer?
     private let baseCodexHome: String
@@ -177,6 +178,9 @@ final class AppModel: ObservableObject {
             codexHome = codexHome(for: connection, migrateLegacyActiveAccount: true)
         }
         accounts = authManager.accountSummaries()
+        oauthBridgeManager.onChange = { [weak self] in
+            self?.objectWillChange.send()
+        }
     }
 
     private func configureClient() {
@@ -213,6 +217,10 @@ final class AppModel: ObservableObject {
 
     var usesNativeChatGPTAuth: Bool {
         activeUsesNativeChatGPTAuth
+    }
+
+    var oauthBridgeSnapshot: [String: Any] {
+        oauthBridgeManager.snapshotDictionary
     }
 
     var selectedThreadRuntime: CodexThreadRuntimeInfo? {
@@ -915,6 +923,7 @@ final class AppModel: ObservableObject {
                 self.didStart = true
                 self.refreshModels {
                     self.startAppServer(connection: connection)
+                    self.oauthBridgeManager.refreshRunningSessions()
                 }
             }
         }
@@ -1248,6 +1257,7 @@ final class AppModel: ObservableObject {
         isAddingAccount = false
         infoMessage = message
         startAppServer(connection: connection)
+        oauthBridgeManager.refreshRunningSessions()
     }
 
     private func resetAccountScopedState() {
@@ -3351,6 +3361,7 @@ final class AppModel: ObservableObject {
     private func completeSignedOut() {
         stopClientSilently()
         resetAccountScopedState()
+        oauthBridgeManager.refreshAll()
         isAuthenticated = false
         hasChatGPTPlanUsage = false
         authEmail = ""

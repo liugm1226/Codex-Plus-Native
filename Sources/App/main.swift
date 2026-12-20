@@ -123,6 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 @main
 struct ChatGPTPlusNativeMain {
     static func main() {
+        if CommandLine.arguments.contains("--oauth-bridge-session") {
+            OAuthBridgeCLI.run()
+            return
+        }
+        if CommandLine.arguments.contains("--oauth-bridge-snapshot") {
+            OAuthBridgeCLI.runSnapshot()
+            return
+        }
         let application = NSApplication.shared
         let delegate = AppDelegate()
         application.delegate = delegate
