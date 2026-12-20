@@ -20,6 +20,7 @@
     plugin: pathIcon('<path d="M8.5 3.5a2.5 2.5 0 0 1 2.5 2.5v1h2V6a2.5 2.5 0 1 1 2.5 2.5h1a2.5 2.5 0 0 1 0 5h-1a2.5 2.5 0 1 1-2.5 2.5v-1h-2v1A2.5 2.5 0 1 1 6 13.5H5a2.5 2.5 0 0 1 0-5h1A2.5 2.5 0 0 1 8.5 3.5Z"/>', 18),
     oauthBridge: pathIcon('<circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/><path d="M7.2 12h9.6"/><path d="M7.6 8.7h2.1a2.6 2.6 0 0 1 2.3 2.1"/><path d="M16.4 15.3h-2.1a2.6 2.6 0 0 1-2.3-2.1"/>', 18),
     more: pathIcon('<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>', 18),
+    ellipsis: pathIcon('<circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/>', 16),
     sparkle: pathIcon('<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7Z"/><path d="m19 15 .7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/>', 18),
     user: pathIcon('<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', 18),
     help: pathIcon('<circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.5 2.1c-.9.5-1.3 1-1.3 2.1"/><path d="M12 17h.01"/>', 18),
@@ -1852,7 +1853,7 @@
     syncNativeRouteInset();
   }
 
-  function renderSidebar() {
+  function renderLegacySidebar() {
     if (state.connection.isConnecting &&
         !(state.projects || []).length &&
         !(state.threads || []).length) {
@@ -2062,7 +2063,7 @@
     return Number.isFinite(explicit) && explicit >= 0 ? explicit : (state.unreadThreadIDs || []).length;
   }
 
-  function renderThreadRow(thread, isProjectThread) {
+  function renderLegacyThreadRow(thread, isProjectThread) {
     const selected = state.selectedThreadID === thread.id;
     const runtime = runtimeFor(thread.id);
     const running = Boolean(runtime?.isRunning);
@@ -3138,7 +3139,7 @@
     `;
   }
 
-  function renderHome() {
+  function renderLegacyHome() {
     return `
       <section class="home-view">
         <div class="home-hero">
@@ -3275,7 +3276,7 @@
     `;
   }
 
-  function renderUserAttachments(blocks) {
+  function renderLegacyUserAttachments(blocks) {
     if (!blocks.length) return "";
     const root = state.selectedThread?.cwd || "";
     const images = [];
@@ -3330,7 +3331,7 @@
     `;
   }
 
-  function renderUserTranscriptItem(item) {
+  function renderLegacyUserTranscriptItem(item) {
     const content = Array.isArray(item?.content) ? item.content : [];
     const text = content
       .filter((block) => block?.type === "text")
@@ -3354,7 +3355,7 @@
     `;
   }
 
-  function renderAgentTranscriptItem(item) {
+  function renderLegacyAgentTranscriptItem(item) {
     const text = String(item?.text || "");
     const streaming = Boolean(item?._streaming);
     if (!text && !streaming) return "";
@@ -3858,7 +3859,7 @@
     return 0;
   }
 
-  function renderTurnActivityGroup(items, runtime) {
+  function renderLegacyTurnActivityGroup(items, runtime) {
     if (!items.length) return "";
     const turnStatus = items.find((item) => item?._turnStatus)?._turnStatus || "";
     const status = turnActivityState(items, turnStatus, runtime);
@@ -3917,7 +3918,7 @@
     `;
   }
 
-  function renderTranscript(transcript) {
+  function renderLegacyTranscript(transcript) {
     turnChangeRegistry.clear();
     const runtime = currentSelectedRuntime();
     const buckets = [];
@@ -4625,7 +4626,7 @@
     return `<div class="terminal-transcript codex-cli-terminal">${blocks.join("") || '<div class="messages-empty">当前会话还没有消息</div>'}</div>`;
   }
 
-  function renderConversation() {
+  function renderLegacyConversation() {
     const thread = state.selectedThread;
     const busy = state.connection.isBusy;
     const runtime = runtimeFor(thread.id);
@@ -5298,7 +5299,7 @@
     `;
   }
 
-  function renderComposer(isConversation) {
+  function renderLegacyComposer(isConversation) {
     const showEnvironmentBar = !isConversation;
     const ready = state.connection.isActiveThreadReady;
     const busy = state.connection.isBusy;
@@ -6840,6 +6841,669 @@
       if (key) result[key] = value;
     }
     return result;
+  }
+
+  /* ---------------------------------------------------------------------
+   * Codex-native rebuilt sidebar, thread view and composer.
+   *
+   * These definitions intentionally replace the earlier ChatGPT-web/Codex
+   * hybrid renderers. They keep the existing bridge actions and state shape,
+   * while the rendered DOM, hierarchy, status presentation and attachments
+   * follow the bundled Codex desktop client.
+   * ------------------------------------------------------------------- */
+
+  function attachmentTypeLabel(kind) {
+    switch (kind) {
+      case "image": return "图片";
+      case "audio": return "音频";
+      case "video": return "视频";
+      case "spreadsheet": return "表格";
+      case "document": return "文档";
+      case "code": return "代码";
+      case "markdown": return "Markdown";
+      case "site": return "网页";
+      case "skill": return "技能";
+      case "mention": return "提及";
+      default: return "文件";
+    }
+  }
+
+  function attachmentPreviewSource(item, root = "") {
+    if (!item || !item.path) return item?.url || "";
+    const absolute = resolveLocalPreviewPath(String(item.path), root);
+    const kind = item.kind || previewFileKind(String(item.path));
+    if (kind !== "image" && previewFileKind(String(item.path)) !== "image") return "";
+    return localPreviewSchemeURL(absolute || String(item.path));
+  }
+
+  function renderCodexAttachmentCard(item, options = {}) {
+    const root = options.root || state.selectedThread?.cwd || "";
+    const rawPath = String(item?.path || "");
+    const name = String(item?.name || (rawPath ? rawPath.split("/").pop() : "") || "附件");
+    const kind = options.kind || item?.kind || previewFileKind(rawPath || name);
+    const previewSrc = attachmentPreviewSource({ ...item, kind }, root);
+    const extension = name.includes(".") ? name.split(".").pop().toUpperCase() : attachmentTypeLabel(kind);
+    const canPreview = Boolean(rawPath) && options.previewable !== false;
+    const icon = previewSrc
+      ? `<img src="${escAttr(previewSrc)}" alt="${escAttr(name)}" loading="lazy" />`
+      : `<span class="cx-attachment-icon">${previewKindIcon(kind)}</span>`;
+    const thumb = canPreview
+      ? `<button class="cx-attachment-thumb" data-action="openPreview" data-path="${escAttr(rawPath)}" data-root="${escAttr(root)}" title="打开预览">${icon}</button>`
+      : `<span class="cx-attachment-thumb">${icon}</span>`;
+    const remove = options.removable
+      ? `<button class="cx-attachment-remove" data-action="removeAttachment" data-index="${Number(options.index || 0)}" title="移除附件" aria-label="移除附件">${icons.x}</button>`
+      : "";
+    return `
+      <div class="cx-attachment-card cx-attachment-${escAttr(kind)} ${options.removable ? "removable" : ""}">
+        ${thumb}
+        <span class="cx-attachment-copy">
+          <span class="cx-attachment-name" title="${escAttr(rawPath || name)}">${esc(name)}</span>
+          <span class="cx-attachment-meta">${esc(attachmentTypeLabel(kind))} · ${esc(extension)}</span>
+        </span>
+        ${remove}
+      </div>
+    `;
+  }
+
+  function normalizeTranscriptAttachment(block) {
+    const type = String(block?.type || "file");
+    if (type === "localImage" || type === "image") {
+      return {
+        kind: "image",
+        name: String(block?.name || block?.path?.split("/").pop() || "图片"),
+        path: String(block?.path || ""),
+        url: String(block?.url || ""),
+      };
+    }
+    if (type === "localAudio" || type === "audio") {
+      return {
+        kind: "audio",
+        name: String(block?.name || block?.path?.split("/").pop() || "音频"),
+        path: String(block?.path || ""),
+        url: String(block?.url || ""),
+      };
+    }
+    if (type === "skill") {
+      return { kind: "skill", name: String(block?.name || "skill"), path: String(block?.path || "") };
+    }
+    if (type === "mention") {
+      return { kind: "mention", name: `@${block?.name || "mention"}`, path: String(block?.path || "") };
+    }
+    return {
+      kind: previewFileKind(String(block?.path || block?.name || "")),
+      name: String(block?.name || block?.path?.split("/").pop() || "附件"),
+      path: String(block?.path || ""),
+    };
+  }
+
+  function renderUserAttachments(blocks) {
+    const root = state.selectedThread?.cwd || "";
+    const items = (blocks || []).map(normalizeTranscriptAttachment).filter((item) => item.name || item.path);
+    if (!items.length) return "";
+    return `<div class="message-attachments cx-message-attachments">${items.map((item) => renderCodexAttachmentCard(item, { root })).join("")}</div>`;
+  }
+
+  function renderComposerAttachmentCards() {
+    if (!composerAttachments.length) return "";
+    return `
+      <div class="composer-attachments cx-composer-attachments">
+        ${composerAttachments.map((item, index) => renderCodexAttachmentCard({
+          ...item,
+          kind: previewFileKind(item.path || item.name || item.kind || ""),
+        }, { index, removable: true, root: "" })).join("")}
+      </div>
+    `;
+  }
+
+  function renderThreadRow(thread, isProjectThread) {
+    const selected = state.selectedThreadID === thread.id;
+    const runtime = runtimeFor(thread.id);
+    const running = Boolean(runtime?.isRunning);
+    const unread = isThreadUnread(thread);
+    const failed = !running && (runtime?.terminalStatus === "failed" || runtime?.statusText === "执行失败");
+    const statusIndicator = running
+      ? '<span class="thread-status-indicator running" title="执行中" aria-label="执行中" role="status"><span class="thread-status-spinner" aria-hidden="true"></span></span>'
+      : (failed
+        ? '<span class="thread-status-indicator failed" title="执行失败" aria-label="执行失败" role="status"></span>'
+        : (unread
+          ? '<span class="thread-status-indicator unread" title="已完成未读" aria-label="已完成未读" role="status"></span>'
+          : ""));
+    return `
+      <div class="thread-row-wrap cx-thread-row-wrap ${selected ? "selected" : ""} ${unread ? "unread" : ""} ${running ? "status-running" : ""} ${failed ? "status-failed" : ""} ${!running && !failed && unread ? "status-unread" : ""}">
+        <button class="thread-row cx-thread-row ${isProjectThread ? "project-thread" : ""} ${selected ? "selected" : ""} ${running ? "running" : ""} ${unread ? "unread" : ""}" data-action="selectThread" data-thread-id="${escAttr(thread.id)}" title="${escAttr(sessionTitle(thread))}" aria-current="${selected ? "true" : "false"}">
+          <span class="thread-title">${esc(sessionTitle(thread))}</span>
+        </button>
+        ${statusIndicator}
+        <button class="thread-more-btn cx-thread-more" data-action="openThreadMenu" data-thread-id="${escAttr(thread.id)}" title="会话操作" aria-label="会话操作">${icons.ellipsis}</button>
+      </div>
+    `;
+  }
+
+  function renderSidebar() {
+    if (state.connection.isConnecting &&
+        !(state.projects || []).length &&
+        !(state.threads || []).length) {
+      renderSidebarSkeleton();
+      return;
+    }
+
+    morphHTML($("#sidebar-top"), `
+      <div class="sidebar-top-row cx-sidebar-top-row">
+        <button class="product-switch cx-product-switch" data-action="newChat" title="Codex">
+          <span>Codex</span>
+          ${icons.chevronDown}
+        </button>
+        <div class="sidebar-top-actions cx-sidebar-top-actions">
+          <button class="icon-btn cx-top-icon-btn" data-action="openSearch" title="搜索会话" aria-label="搜索会话">${icons.search}</button>
+          <button class="icon-btn cx-top-icon-btn" data-action="toggleSidebar" title="切换侧栏" aria-label="切换侧栏">${icons.panel}</button>
+        </div>
+      </div>
+    `);
+
+    morphHTML($("#primary-nav"), `
+      <button class="nav-item cx-nav-item ${!nativeRoute && !state.selectedThread ? "active" : ""}" data-action="newChat">
+        ${icons.compose}<span class="nav-label">新聊天</span>
+      </button>
+      <button class="nav-item cx-nav-item ${nativeRoute === "openDot" ? "active" : ""}" data-action="openDot">
+        ${icons.dot}<span class="nav-label">Dot</span><span class="nav-shortcut">⌘.</span>
+      </button>
+      <button class="nav-item cx-nav-item ${nativeRoute === "openLibrary" ? "active" : ""}" data-action="openLibrary">
+        ${icons.library}<span class="nav-label">资料空间</span>
+      </button>
+      <button class="nav-item cx-nav-item ${nativeRoute === "webScheduled" ? "active" : ""}" data-action="webScheduled">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nav-label">定时任务</span>
+      </button>
+      <button class="nav-item cx-nav-item ${nativeRoute === "webPlugins" ? "active" : ""}" data-action="webPlugins">
+        ${icons.plugin}<span class="nav-label">插件</span>
+      </button>
+      <button class="nav-item cx-nav-item ${nativeRoute === "oauthBridge" ? "active" : ""}" data-action="oauthBridge">
+        ${icons.oauthBridge}<span class="nav-label">OAuth 桥接</span>
+      </button>
+      <button class="nav-item cx-nav-item" data-action="openMore">
+        ${icons.more}<span class="nav-label">更多</span>
+      </button>
+    `);
+
+    const projects = orderedProjects();
+    const groups = state.threadGroups || [];
+    const groupedThreadIDs = new Set();
+    const threads = state.threads || [];
+    let projectsHtml = `
+      <section class="sidebar-section cx-sidebar-section cx-projects-section">
+        <div class="section-header cx-section-header">
+          <button class="section-title-button cx-section-title" data-action="toggleProjectsSection" aria-expanded="${sidebarProjectCollapsed ? "false" : "true"}">
+            <span>项目</span>
+            ${sidebarProjectCollapsed ? icons.chevronRight : icons.chevronDown}
+          </button>
+          <span class="section-spacer"></span>
+          <button class="section-action cx-section-action" data-action="createProject" title="新建项目" aria-label="新建项目">${icons.plus}</button>
+        </div>
+    `;
+
+    if (!sidebarProjectCollapsed) {
+      if (!projects.length) {
+        projectsHtml += '<div class="empty-sidebar cx-empty-sidebar">暂无项目</div>';
+      } else {
+        for (const project of projects) {
+          const group = groups.find((candidate) => candidate.isProject && candidate.projectID === project.id);
+          let projectThreads = group?.threads || [];
+          if (!projectThreads.length) {
+            projectThreads = threads.filter((thread) => thread.projectId === project.id);
+          }
+          projectThreads.forEach((thread) => groupedThreadIDs.add(thread.id));
+          const pinned = isProjectPinned(project.id);
+          projectsHtml += `
+            <div class="project-block cx-project-block" data-project-id="${escAttr(project.id)}">
+              <div class="project-row cx-project-row ${state.selectedProjectID === project.id ? "selected" : ""}" data-action="selectProject" data-project-id="${escAttr(project.id)}" data-pinned="${pinned ? "1" : "0"}" title="${escAttr(project.primaryRoot || project.roots?.join("\n") || project.name)}" role="button" tabindex="0">
+                ${icons.folder}
+                <span class="project-name">${esc(project.name)}</span>
+                <div class="project-actions cx-project-actions">
+                  <button class="project-action project-new-thread cx-row-action" data-action="createThreadInProject" data-project-id="${escAttr(project.id)}" title="在项目中新建会话" aria-label="在项目中新建会话">${icons.compose}</button>
+                  <button class="project-action project-more cx-row-action" data-action="openProjectMenu" data-project-id="${escAttr(project.id)}" title="项目操作" aria-label="项目操作">${icons.ellipsis}</button>
+                </div>
+              </div>
+              <div class="project-thread-list cx-project-thread-list">
+                ${projectThreads.length ? projectThreads.map((thread) => renderThreadRow(thread, true)).join("") : '<div class="project-empty cx-project-empty">暂无聊天</div>'}
+              </div>
+            </div>
+          `;
+        }
+      }
+    }
+    projectsHtml += "</section>";
+
+    const recentThreads = threads.filter((thread) => !groupedThreadIDs.has(thread.id));
+    const recentHtml = `
+      <section class="sidebar-section cx-sidebar-section cx-recent-section">
+        <div class="section-header cx-section-header">
+          <button class="section-title-button cx-section-title" data-action="toggleRecentSection" aria-expanded="${sidebarRecentCollapsed ? "false" : "true"}">
+            <span>最近</span>
+            ${sidebarRecentCollapsed ? icons.chevronRight : icons.chevronDown}
+          </button>
+          <span class="section-spacer"></span>
+          <button class="section-action cx-section-action" data-action="openRecentMenu" title="会话侧边栏选项" aria-label="会话侧边栏选项">${icons.ellipsis}</button>
+        </div>
+        ${sidebarRecentCollapsed ? "" : (recentThreads.length ? recentThreads.map((thread) => renderThreadRow(thread, false)).join("") : '<div class="empty-sidebar cx-empty-sidebar">暂无会话</div>')}
+      </section>
+    `;
+
+    morphHTML($("#sidebar-scroll"), `<div class="cx-sidebar-sections">${projectsHtml}${recentHtml}</div>`);
+
+    const accountName = state.auth.name || state.auth.email || (state.auth.isAuthenticated ? "ChatGPT Plus" : "未登录");
+    const plan = planLabel();
+    const limit = state.rateLimit || {};
+    const primaryWindow = limit.primary || null;
+    const secondaryWindow = limit.secondary || null;
+    const legacyWindow = limit.available ? {
+      usedPercent: Number(limit.usedPercent ?? (100 - Number(limit.remainingPercent ?? 100))),
+      windowDurationMins: limit.windowDurationMins,
+      resetsAt: limit.resetsAt,
+    } : null;
+    const meter = quotaMeterWindows(limit);
+    const remaining = meter.fiveHour ? meter.fiveHourRemaining : (meter.weekly ? meter.weeklyRemaining : Math.max(0, Math.min(100, Number(limit.remainingPercent ?? 100))));
+    const weeklyText = limit.available
+      ? [
+          meter.fiveHour ? `5 小时 · 剩余 ${meter.fiveHourRemaining}%` : "",
+          meter.weekly ? `每周 · 剩余 ${meter.weeklyRemaining}%` : "",
+        ].filter(Boolean).join("，") || `当前周期 · 剩余 ${remaining}%`
+      : (state.auth.isAuthenticated ? (limit.isRefreshing ? "套餐额度 · 读取中" : "套餐额度 · 查看详情") : "");
+    const quotaRows = [];
+    const pushQuotaRow = (window) => {
+      if (!window) return;
+      quotaRows.push(`
+        <div class="quota-menu-row" data-quota-tooltip="${escAttr(formatResetCountdown(window.resetsAt))}">
+          <span>${esc(quotaWindowLabel(window, false))}</span>
+          <span>剩余 ${quotaWindowRemaining(window)}%</span>
+        </div>
+      `);
+    };
+    if (meter.fiveHour) pushQuotaRow(meter.fiveHour);
+    if (meter.weekly && meter.weekly !== meter.fiveHour) pushQuotaRow(meter.weekly);
+    if (!quotaRows.length && primaryWindow) pushQuotaRow(primaryWindow);
+    if (!quotaRows.length && secondaryWindow) pushQuotaRow(secondaryWindow);
+    if (!quotaRows.length) pushQuotaRow(legacyWindow);
+    if (limit.available) {
+      const creditValue = limit.creditsUnlimited ? "无限" : String(limit.creditsBalance ?? "0");
+      quotaRows.push(`
+        <div class="quota-menu-row quota-menu-row-wide" data-quota-tooltip="达到套餐使用上限后，你仍可使用额度继续工作。">
+          <span>额度</span>
+          <span>额度： ${esc(creditValue)}</span>
+        </div>
+      `);
+    }
+    if (Number(limit.resetCreditsAvailableCount || 0) > 0) {
+      quotaRows.push(`
+        <div class="quota-menu-row">
+          <span>重置额度</span>
+          <span>${Number(limit.resetCreditsAvailableCount)} 个可用</span>
+        </div>
+      `);
+    }
+    const quotaAvailable = Boolean(limit.available);
+    const quotaHtml = state.auth.isAuthenticated ? `
+      <div class="account-quota-wrap ${quotaLocked ? "menu-open" : ""}">
+        ${quotaTooltipMarkup(limit)}
+        <button class="quota-gauge ${limit.available ? "" : "unavailable"}" data-action="toggleQuotaPopover" title="${escAttr(weeklyText)}" aria-label="${escAttr(weeklyText)}">
+          ${quotaGaugeMarkup(limit)}
+        </button>
+        <div class="quota-menu" role="menu" title="${escAttr(limit.error || "")}">
+          <div class="quota-menu-source">额度来源：你的 ${esc(plan)} 套餐</div>
+          <div class="quota-menu-divider"></div>
+          ${!quotaAvailable && limit.isRefreshing ? `
+            <div class="quota-menu-skeleton" aria-label="正在读取额度">
+              <div class="quota-menu-row">${skeletonLine("116px", 14)}${skeletonLine("60px", 14)}</div>
+              <div class="quota-menu-row">${skeletonLine("88px", 14)}${skeletonLine("60px", 14)}</div>
+              <div class="quota-menu-row">${skeletonLine("52px", 14)}${skeletonLine("68px", 14)}</div>
+            </div>
+          ` : quotaAvailable ? quotaRows.join("") : `
+            ${limit.error ? `<div class="quota-menu-unavailable-copy">${esc(quotaUnavailableSummary(limit))}</div>` : ""}
+            <div class="quota-menu-row quota-menu-row-muted" data-quota-tooltip="${escAttr(quotaUnavailableSummary(limit))}"><span>5 小时用量上限</span><span>不可用</span></div>
+            <div class="quota-menu-row quota-menu-row-muted" data-quota-tooltip="${escAttr(quotaUnavailableSummary(limit))}"><span>每周限额</span><span>不可用</span></div>
+            <div class="quota-menu-row quota-menu-row-muted" data-quota-tooltip="达到套餐使用上限后，你仍可使用额度继续工作。"><span>额度</span><span>额度：0</span></div>
+            <button class="quota-manage-link quota-menu-row" role="menuitem" data-action="openChatGPTWebSession">
+              <span>连接 ChatGPT 网页会话</span>
+            </button>
+          `}
+          <div class="quota-menu-divider"></div>
+          <button class="quota-manage-link quota-menu-row" role="menuitem" data-action="openUsageSettings">
+            <span>管理用量</span>
+          </button>
+        </div>
+      </div>
+    ` : "";
+    morphHTML($("#sidebar-footer"), `
+      <div class="account-row cx-account-row">
+        <button class="account-identity cx-account-identity ${accountMenu ? "open" : ""}" data-action="toggleAccountMenu" title="账户操作">
+          ${currentAvatarMarkup()}
+          <div class="account-copy">
+            <div class="account-name">${esc(accountName)}</div>
+            <div class="account-plan">${esc(plan)}</div>
+          </div>
+        </button>
+        ${quotaHtml}
+      </div>
+    `);
+  }
+
+  function renderHome() {
+    return `
+      <section class="home-view cx-home-view">
+        <div class="home-hero cx-home-hero">
+          <div class="hero-mark cx-home-mark">${icons.hero}</div>
+          <div class="hero-title cx-home-title">和 Codex 一起工作</div>
+        </div>
+        <div class="composer-area cx-home-composer">${renderComposer(false)}</div>
+      </section>
+    `;
+  }
+
+  function renderUserTranscriptItem(item) {
+    const content = Array.isArray(item?.content) ? item.content : [];
+    const text = content
+      .filter((block) => block?.type === "text")
+      .map((block) => String(block.text || ""))
+      .join("\n")
+      .trim();
+    const attachments = content.filter((block) => block?.type && block.type !== "text");
+    const attachmentHtml = renderUserAttachments(attachments);
+    const timestamp = transcriptItemTimestamp(item);
+    return `
+      <div class="message-row user transcript-message transcript-user cx-message-row cx-user">
+        <div class="codex-user-stack cx-user-stack">
+          <div class="message-bubble cx-user-bubble">
+            ${item?._optimistic ? '<div class="message-pending">发送中…</div>' : ""}
+            ${attachmentHtml}
+            ${text ? `<div class="markdown-body">${renderMarkdown(text, { visualizations: false })}</div>` : ""}
+          </div>
+          ${renderCodexMessageActions(text, timestamp, "user")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAgentTranscriptItem(item) {
+    const text = String(item?.text || "");
+    const streaming = Boolean(item?._streaming);
+    if (!text && !streaming) return "";
+    const timestamp = transcriptItemTimestamp(item);
+    const isCommentary = item?.phase === "commentary";
+    return `
+      <div class="message-row assistant transcript-message transcript-agent cx-message-row cx-assistant ${isCommentary ? "commentary" : "final-answer"}">
+        <div class="message-bubble cx-assistant-bubble">
+          ${text
+            ? `<div class="markdown-body" data-markdown-render="codex-native">${renderMarkdown(text, { visualizations: true })}</div>`
+            : '<div class="agent-stream-placeholder"><span class="spinner mini-spinner"></span><span>正在生成…</span></div>'}
+          ${!isCommentary && text ? renderCodexMessageActions(text, timestamp, "assistant") : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function turnActivityFacts(items) {
+    let commands = 0;
+    let searches = 0;
+    let mcpCalls = 0;
+    let images = 0;
+    let agents = 0;
+    let compactions = 0;
+    const files = new Set();
+    for (const item of items) {
+      if (!item?.type) continue;
+      if (item.type === "commandExecution") commands += 1;
+      else if (item.type === "webSearch" || item.type === "webFetch") searches += 1;
+      else if (item.type === "mcpToolCall" || item.type === "dynamicToolCall") mcpCalls += 1;
+      else if (item.type === "imageView" || item.type === "imageGeneration") images += 1;
+      else if (item.type === "collabAgentToolCall" || item.type === "subAgentActivity") agents += 1;
+      else if (item.type === "contextCompaction") compactions += 1;
+      else if (item.type === "fileChange" && Array.isArray(item.changes)) {
+        for (const change of item.changes) {
+          const path = String(change?.path || change?.movePath || "");
+          if (path) files.add(path);
+        }
+      }
+    }
+    const parts = [];
+    if (commands) parts.push(`${commands} 条命令`);
+    if (files.size) parts.push(`${files.size} 个文件`);
+    if (searches) parts.push(`${searches} 次搜索`);
+    if (mcpCalls) parts.push(`${mcpCalls} 次工具调用`);
+    if (images) parts.push(`${images} 张图像`);
+    if (agents) parts.push(`${agents} 个智能体节点`);
+    if (compactions) parts.push(`${compactions} 次上下文压缩`);
+    return parts;
+  }
+
+  function renderTurnActivityGroup(items, runtime) {
+    if (!items.length) return "";
+    const turnStatus = items.find((item) => item?._turnStatus)?._turnStatus || "";
+    const status = turnActivityState(items, turnStatus, runtime);
+    const elapsed = turnActivityDuration(items, status === "working");
+    const duration = formatCodexDuration(elapsed);
+    const facts = turnActivityFacts(items);
+    const factText = facts.join(" · ");
+    let label = "已工作";
+    if (status === "working") label = elapsed > 0 ? `正在工作 · ${duration}` : "正在工作";
+    else if (status === "stopped") label = elapsed > 0 ? `你已停止 · ${duration}` : "你已停止";
+    else if (status === "failed") label = elapsed > 0 ? `执行失败 · ${duration}` : "执行失败";
+    else label = elapsed > 0 ? `已工作 · ${duration}` : "已工作";
+    if (factText) label = `${label} · ${factText}`;
+    const marker = status === "working"
+      ? '<span class="spinner mini-spinner"></span>'
+      : (status === "failed"
+        ? `<span class="activity-marker failed">${icons.x}</span>`
+        : (status === "stopped"
+          ? '<span class="activity-marker stopped">■</span>'
+          : `<span class="activity-marker completed">${icons.codexMark}</span>`));
+    const details = items.map(renderTranscriptItem).filter(Boolean).join("");
+    return `
+      <div class="transcript-cell codex-turn-activity cx-work-group status-${escAttr(status)}">
+        <details class="codex-turn-activity-disclosure cx-work-disclosure" ${transcriptDetailsExpanded ? "open" : ""}>
+          <summary class="codex-turn-activity-summary cx-work-summary">
+            <span class="codex-turn-activity-marker">${marker}</span>
+            <span class="codex-turn-activity-label">${esc(label)}</span>
+            <span class="codex-turn-activity-chevron">${icons.chevronRight}</span>
+          </summary>
+          <div class="codex-turn-activity-items cx-work-items">${details}</div>
+        </details>
+      </div>
+    `;
+  }
+
+  function renderTranscript(transcript) {
+    turnChangeRegistry.clear();
+    const runtime = currentSelectedRuntime();
+    const buckets = [];
+    let current = null;
+    transcript.forEach((item, index) => {
+      if (!item || !item.type) return;
+      if (item.type === "userMessage") {
+        current = { user: item, items: [], key: `turn-${index}` };
+        buckets.push(current);
+        return;
+      }
+      if (!current) {
+        current = { user: null, items: [], key: `turn-${index}` };
+        buckets.push(current);
+      }
+      current.items.push(item);
+    });
+
+    let output = "";
+    for (const bucket of buckets) {
+      if (bucket.user) {
+        const userHtml = renderUserTranscriptItem(bucket.user);
+        if (userHtml) output += userHtml;
+      }
+      const turnID = bucket.items.find((item) => item?._turnId || item?.turnId)?._turnId ||
+        bucket.items.find((item) => item?.turnId)?.turnId || "";
+      const turnKey = turnID || bucket.key;
+      const workBuffer = [];
+      const fileChanges = [];
+      const flushWork = () => {
+        if (!workBuffer.length) return;
+        output += renderTurnActivityGroup(workBuffer.splice(0), runtime);
+      };
+      const flushChanges = () => {
+        if (!fileChanges.length) return;
+        const changesCard = renderTurnChangesCard(fileChanges.splice(0), turnKey);
+        if (changesCard) output += changesCard;
+      };
+      for (const item of bucket.items) {
+        if (item.type === "notice") {
+          flushWork();
+          flushChanges();
+          const html = renderTranscriptNotice(item);
+          if (html) output += html;
+          continue;
+        }
+        if (item.type === "agentMessage" && item.phase !== "commentary") {
+          flushWork();
+          flushChanges();
+          const html = renderAgentTranscriptItem(item);
+          if (html) output += html;
+          continue;
+        }
+        if (isCodexWorkItem(item)) {
+          if (item.type === "fileChange") fileChanges.push(item);
+          workBuffer.push(item);
+          continue;
+        }
+        flushWork();
+        flushChanges();
+        const html = renderTranscriptItem(item);
+        if (html) output += html;
+      }
+      flushWork();
+      flushChanges();
+    }
+    return output;
+  }
+
+  function renderConversation() {
+    const thread = state.selectedThread;
+    const busy = state.connection.isBusy;
+    const runtime = runtimeFor(thread.id);
+    const ready = state.connection.isActiveThreadReady;
+    const loading = state.connection.isLoadingThread;
+    const messages = state.messages || [];
+    const transcript = Array.isArray(state.transcript) ? state.transcript : [];
+
+    let body = "";
+    if (loading) {
+      body = renderMessageSkeletonRows();
+    } else if (!transcript.length && !messages.length && !busy) {
+      body = `
+        <div class="messages-empty cx-messages-empty">
+          ${icons.codexMark}
+          <span>${ready ? "当前会话还没有消息" : "正在准备本地会话…"}</span>
+        </div>
+      `;
+    } else if (transcript.length) {
+      body = renderTranscript(transcript);
+      if (busy) {
+        body += `<div class="thinking-row cx-thinking-row"><span class="spinner mini-spinner"></span><span>${esc(runtime?.statusText || "正在思考")}</span></div>`;
+      }
+    } else {
+      body = messages.map((message) => {
+        const roleClass = message.role === "user" ? "user" : "assistant";
+        const copyId = message.role === "assistant" ? registerCopyText(message.text || "") : "";
+        return `
+          <div class="message-row ${roleClass} transcript-message cx-message-row cx-${roleClass === "user" ? "user" : "assistant"}">
+            <div class="message-bubble cx-${roleClass === "user" ? "user-bubble" : "assistant-bubble"}">
+              ${copyId ? `<div class="assistant-message-actions"><button class="message-copy-btn" data-action="copyText" data-copy-id="${escAttr(copyId)}" title="复制回复">${icons.copy}</button></div>` : ""}
+              <div class="markdown-body" data-markdown-render="codex-native">${renderMarkdown(message.text || "", { visualizations: message.role === "assistant" })}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+      if (busy) {
+        body += `<div class="thinking-row cx-thinking-row"><span class="spinner mini-spinner"></span><span>${esc(runtime?.statusText || "正在思考")}</span></div>`;
+      }
+    }
+
+    return `
+      <section class="conversation-view cx-conversation-view" data-render-mode="codex-native">
+        <header class="conversation-header cx-conversation-header">
+          <div class="conversation-header-top cx-conversation-header-top">
+            <button class="conversation-title-button cx-conversation-title-button" data-action="openThreadMenu" data-thread-id="${escAttr(thread.id)}" data-header="1" title="会话操作">
+              <span class="conversation-title">${esc(sessionTitle(thread))}</span>
+              ${icons.chevronDown}
+            </button>
+            <span class="conversation-header-spacer"></span>
+            ${busy ? `<button class="conversation-header-action danger cx-header-action" data-action="interruptTurn" data-thread-id="${escAttr(thread.id)}" title="停止任务" aria-label="停止任务"><span class="cx-stop-square"></span></button>` : ""}
+            <button class="conversation-header-action cx-header-action ${summaryPanelOpen ? "active" : ""}" data-action="toggleSummaryPanel" title="${summaryPanelOpen ? "收起摘要" : "展开摘要"}" aria-label="${summaryPanelOpen ? "收起摘要" : "展开摘要"}">${icons.panelRight}</button>
+            <button class="conversation-header-action cx-header-action" data-action="openThreadMenu" data-thread-id="${escAttr(thread.id)}" data-header="1" title="会话操作" aria-label="会话操作">${icons.ellipsis}</button>
+          </div>
+        </header>
+        <div class="conversation-body cx-conversation-body">
+          <div class="conversation-main cx-conversation-main">
+            <div class="messages-scroll cx-messages-scroll">
+              <div class="messages-inner transcript-mode artifact-mode cx-messages-inner">${body}</div>
+            </div>
+            <div class="conversation-composer cx-conversation-composer">${loading ? renderComposerSkeleton(false) : renderComposer(true)}</div>
+          </div>
+          ${renderRightPanel(runtime, thread)}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderComposer(isConversation) {
+    const showEnvironmentBar = !isConversation;
+    const ready = state.connection.isActiveThreadReady;
+    const busy = state.connection.isBusy;
+    const disabled = isConversation && !ready;
+    const selectedProject = (state.projects || []).find((project) => project.id === state.selectedProjectID)
+      || (state.projects || []).find((project) => project.id === state.selectedThread?.projectId);
+    const projectName = selectedProject?.name || "本地工作区";
+    const speedLabel = activeModelSpeedLabel();
+    const permissionLabel = state.permission.label || "请求批准";
+    const voicePresented = Boolean(state.voice.isPresented);
+    const placeholder = disabled
+      ? "正在准备本地会话…"
+      : (busy ? "继续输入并加入队列…" : "和 Codex 一起工作");
+    const hasComposerContent = Boolean(composerDraft.trim() || composerAttachments.length);
+    const primaryDisabled = disabled && hasComposerContent;
+    const attachments = renderComposerAttachmentCards();
+    return `
+      <div class="composer-stack cx-composer-stack ${showEnvironmentBar ? "new-chat-composer" : "conversation-composer-stack"}">
+        <div id="slash-menu-root">${shortcutMenuHtml()}</div>
+        ${renderQueuedMessages()}
+        ${showEnvironmentBar ? `
+          <div class="environment-bar codex-environment-bar new-chat-environment-bar cx-environment-bar">
+            <button class="env-btn env-location-btn cx-env-btn ${envMenu?.kind === "location" ? "active" : ""}" data-action="openEnvMenu" data-env-menu="location" title="位置 ⌥⌘E" aria-haspopup="menu" aria-expanded="${envMenu?.kind === "location" ? "true" : "false"}">
+              ${icons.computer}<span>此计算机</span>
+              <span class="env-location-tooltip" role="tooltip"><span>位置</span><kbd>⌥⌘E</kbd></span>
+            </button>
+            <button class="env-btn env-project-btn cx-env-btn ${selectedProject ? "has-project" : ""} ${envMenu?.kind === "project" ? "active" : ""}" data-action="openEnvMenu" data-env-menu="project" title="选择项目" aria-haspopup="menu" aria-expanded="${envMenu?.kind === "project" ? "true" : "false"}">
+              ${icons.folder}<span>${esc(selectedProject ? projectName : "不在项目中工作")}</span>
+            </button>
+          </div>
+        ` : ""}
+        <div class="composer-shell cx-composer-shell">
+          <div class="composer-card cx-composer-card">
+            ${attachments}
+            <textarea id="composer-input" class="composer-input cx-composer-input" placeholder="${escAttr(placeholder)}" ${disabled ? "disabled" : ""}></textarea>
+            <div class="composer-actions cx-composer-actions">
+              <div class="composer-left cx-composer-left">
+                <button class="composer-icon-btn cx-composer-icon-btn" data-action="chooseAttachments" title="添加附件" aria-label="添加附件">${icons.plus}</button>
+                <button class="permission-btn cx-permission-btn mode-${escAttr(state.permission.mode || "ask")}" data-action="openPermissionMenu" title="${escAttr(state.permission.description || "权限模式")}"><span class="cx-permission-dot"></span><span>${esc(permissionLabel)}</span></button>
+              </div>
+              <div class="composer-right cx-composer-right">
+                <button class="model-speed-pill cx-model-speed-pill" data-action="openModelDial" aria-label="选择推理强度">
+                  <span class="model-speed-text">${esc(speedLabel)}</span>
+                  <span class="model-speed-tooltip">选择推理强度 <kbd>⌃⇧M</kbd></span>
+                </button>
+                <button class="composer-icon-btn dictation-btn cx-composer-icon-btn ${dictationActive ? "active" : ""}" data-action="toggleDictation" title="${dictationActive ? "停止语音输入" : "语音输入"}" aria-label="${dictationActive ? "停止语音输入" : "语音输入"}">${icons.mic}</button>
+                ${hasComposerContent
+                  ? `<button class="send-btn cx-send-btn" data-action="sendPrompt" title="${busy ? "加入队列" : "发送"}" aria-label="${busy ? "加入队列" : "发送"}" ${primaryDisabled ? "disabled" : ""}>${icons.send}</button>`
+                  : `<button class="send-btn voice-primary-btn cx-voice-btn ${voicePresented ? "active" : ""}" data-action="toggleVoice" title="${voicePresented ? "结束语音对话" : "开始语音对话"}" aria-label="${voicePresented ? "结束语音对话" : "开始语音对话"}" ${isConversation && (!ready || busy) ? "disabled" : ""}>${voicePresented ? '<span class="voice-stop-square light"></span>' : icons.waveform}</button>`}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   document.addEventListener("click", (event) => {

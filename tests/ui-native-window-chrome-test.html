@@ -89,21 +89,23 @@
 
         checks.pathSubtitleRemoved = document.querySelector(".conversation-path-row") === null && document.querySelector(".conversation-path") === null;
         checks.statusPillRemoved = document.querySelector(".conversation-header .status-pill") === null;
-        checks.headerCompactTitlebarHeight = headerStyle.height === "32px" && headerStyle.minHeight === "32px";
+        checks.headerCompactTitlebarHeight = headerStyle.height === "42px" && headerStyle.minHeight === "42px";
         checks.headerNoBottomBorder = headerStyle.borderBottomWidth === "0px";
         checks.titleNativeScale = titleStyle.fontSize === "15px" && titleStyle.lineHeight === "20px" && titleStyle.fontWeight === "500";
-        checks.renderModeActionsPreserved = [...document.querySelectorAll(".render-mode-toggle button")].map((b) => b.textContent.trim()).join("|") === "产物式可视化|终端渲染";
+        checks.singleCodexVisualizationOnly = document.querySelector(".render-mode-toggle") === null &&
+          document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true &&
+          document.querySelector(".conversation-view")?.dataset.renderMode === "codex-native";
         checks.headerRightActionsPreserved = Boolean(document.querySelector('[data-action="toggleSummaryPanel"]')) && Boolean(document.querySelector('.conversation-header [data-action="openThreadMenu"]'));
         checks.sidebarTopActionsPresent = Boolean(sidebarToggle) && Boolean(document.querySelector('#sidebar-top [data-action="openSearch"]'));
         checks.noFullsizeTitlebarToggle = document.querySelector("#titlebar-sidebar-toggle") === null;
         checks.sidebarTopStandardPadding = sidebarTopStyle.paddingTop === "16px";
 
         checks.nativeMainSurface = bodyStyle.backgroundColor === "rgb(24, 24, 24)";
-        checks.nativeSidebarSurface = sidebarStyle.backgroundColor === "rgb(32, 32, 32)";
-        checks.nativeRightPanelSurface = rightPanelStyle.backgroundColor === "rgb(32, 32, 32)";
-        checks.nativeSidebarBorder = sidebarStyle.borderRightWidth === "1px" && sidebarStyle.borderRightColor === "rgb(43, 43, 43)";
-        checks.nativeRightPanelBorder = rightPanelStyle.borderLeftWidth === "1px" && rightPanelStyle.borderLeftColor === "rgb(43, 43, 43)";
-        checks.nativeSelectedLayer = selectedStyle.backgroundColor === "rgb(49, 49, 49)" && selectedStyle.borderRadius === "10px";
+        checks.nativeSidebarSurface = sidebarStyle.backgroundColor === "rgb(38, 38, 38)";
+        checks.nativeRightPanelSurface = rightPanelStyle.backgroundColor === "rgb(24, 24, 24)";
+        checks.nativeSidebarBorder = sidebarStyle.borderRightWidth === "1px" && sidebarStyle.borderRightColor === "rgb(52, 52, 52)";
+        checks.nativeRightPanelBorder = rightPanelStyle.borderLeftWidth === "1px" && rightPanelStyle.borderLeftColor === "rgb(44, 44, 44)";
+        checks.nativeSelectedLayer = selectedStyle.backgroundColor === "rgb(55, 55, 55)" && selectedStyle.borderRadius === "8px";
         const rowRect = selectedRow.getBoundingClientRect();
         const sidebarRect = sidebar.getBoundingClientRect();
         diagnostics.rowLeftInset = Math.round(rowRect.left - sidebarRect.left);
@@ -112,7 +114,7 @@
           sidebarToggle.click();
           await wait(30);
           checks.sidebarToggleCollapsesSidebar = document.querySelector("#app").classList.contains("sidebar-collapsed");
-          checks.collapsedHeaderUsesStandardPadding = getComputedStyle(header).paddingLeft === "12px";
+          checks.collapsedHeaderUsesStandardPadding = getComputedStyle(header).paddingLeft === "16px";
           checks.sidebarReopenVisibleWhenCollapsed = getComputedStyle(document.querySelector("#sidebar-reopen")).display !== "none";
         }
 

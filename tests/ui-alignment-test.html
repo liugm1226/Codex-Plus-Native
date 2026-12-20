@@ -125,7 +125,7 @@
         await wait(60);
         const normalizationChecks = {
           webMainSurface: getComputedStyle(document.body).backgroundColor === "rgb(24, 24, 24)",
-          webSidebarSurface: getComputedStyle(document.querySelector("#sidebar")).backgroundColor === "rgb(32, 32, 32)",
+          webSidebarSurface: getComputedStyle(document.querySelector("#sidebar")).backgroundColor === "rgb(38, 38, 38)",
           webNavType: getComputedStyle(document.querySelector(".nav-item")).fontSize === "14px",
           webSidebarTypeScale: [".nav-item", ".project-row", ".project-name", ".thread-title"].every((selector) => {
             const style = getComputedStyle(document.querySelector(selector));
@@ -137,9 +137,9 @@
           })(),
           webSidebarTitleType: getComputedStyle(document.querySelector(".product-switch")).fontSize === "18px",
           webTitleType: getComputedStyle(document.querySelector(".conversation-title")).fontSize === "15px",
-          webBodyType: getComputedStyle(document.querySelector(".transcript-agent .markdown-body")).fontSize === "16px",
-          webUserBubble: getComputedStyle(document.querySelector(".transcript-user .message-bubble")).backgroundColor === "rgb(65, 65, 65)",
-          webRightPanelSurface: getComputedStyle(document.querySelector(".right-panel")).backgroundColor === "rgb(32, 32, 32)",
+          webBodyType: getComputedStyle(document.querySelector(".transcript-agent .markdown-body")).fontSize === "15px",
+          webUserBubble: getComputedStyle(document.querySelector(".transcript-user .message-bubble")).backgroundColor === "rgb(34, 34, 34)",
+          webRightPanelSurface: getComputedStyle(document.querySelector(".right-panel")).backgroundColor === "rgb(24, 24, 24)",
         };
         const visual = new URLSearchParams(location.search).get("visual") || "";
         if (visual) {
@@ -168,7 +168,6 @@
               connection: { ...makeState().connection, isBusy: true },
             }));
             await wait(40);
-            document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
             await wait(30);
           } else if (visual === "accountmenu" || visual === "accountlist" || visual === "accounthelp") {
             document.querySelector(".account-identity")?.click();
@@ -421,38 +420,22 @@
           { id: "a-cli", type: "agentMessage", text: "终端渲染结果", status: "completed" },
         ], connection: { ...makeState().connection, isBusy: true } }));
         await wait(30);
-        document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
-        await wait(30);
-        const terminal = document.querySelector(".codex-cli-terminal");
-        checks.codexCliTerminalPresent = Boolean(terminal);
-        checks.codexCliPromptAndBullet = terminal?.textContent.includes("›") === true && document.querySelectorAll(".codex-cli-marker").length >= 2;
-        checks.codexCliBranches = document.querySelectorAll(".codex-cli-branch").length >= 1 &&
-          [...document.querySelectorAll(".codex-cli-branch")].some((node) => node.textContent.includes("└"));
-        checks.codexCliBash = Boolean(document.querySelector(".codex-cli-command")) &&
-          terminal?.textContent.includes("Ran ls -la") === true;
-        checks.codexCliFailedAndDeclined = Boolean(document.querySelector(".codex-cli-command.status-failed")) &&
-          Boolean(document.querySelector(".codex-cli-command.status-declined")) &&
-          terminal?.textContent.includes("Exited (status 1)") === true;
-        checks.codexCliNoOutput = terminal?.textContent.includes("(no output)") === true;
-        checks.codexCliMcp = document.querySelector(".codex-cli-mcp")?.textContent.includes("Called search.find_docs") === true;
-        checks.codexCliDynamicError = document.querySelector(".codex-cli-mcp.status-failed")?.textContent.includes("cua.click") === true &&
-          document.querySelector(".codex-cli-mcp.status-failed")?.textContent.includes("Error: No target") === true;
-        checks.codexCliImage = document.querySelector(".codex-cli-image")?.textContent.includes("Viewed image /tmp/screen.png") === true;
-        checks.codexCliReview = document.querySelector(".codex-cli-review")?.textContent.includes("Entered review mode") === true;
-        checks.codexCliWebSearch = document.querySelector(".codex-cli-web")?.textContent.includes("Searched the web") === true;
-        checks.codexCliPlan = document.querySelector(".codex-cli-plan")?.textContent.includes("Updated Plan") === true;
-        checks.codexCliEdit = document.querySelector(".codex-cli-edit")?.textContent.includes("Edited Main.java") === true;
-        checks.codexCliCompaction = document.querySelector(".codex-cli-compaction")?.textContent.includes("Compacted conversation") === true;
-        checks.codexCliErrorNotice = document.querySelector(".codex-cli-notice.notice-error")?.textContent.includes("Request failed") === true;
-        checks.codexCliInterrupted = document.querySelector(".codex-cli-notice.notice-warning")?.textContent.includes("Conversation interrupted") === true;
-        checks.codexCliDelegation = [...document.querySelectorAll(".codex-cli-activity")].some((node) => node.textContent.includes("Sent by Codex") && node.textContent.includes("task-2"));
-        checks.codexCliWorking = document.querySelector(".codex-cli-working")?.textContent.includes("esc to interrupt") === true;
-        checks.terminalHasNoClaudeClasses = !document.querySelector('[class*="claude-"]');
-        diagnostics.terminalText = terminal?.textContent.replace(/\s+/g, " ").trim().slice(0, 360) || "";
+        checks.singleCodexVisualizationOnly = document.querySelector(".render-mode-toggle") === null &&
+          document.querySelector(".conversation-view")?.dataset.renderMode === "codex-native" &&
+          document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true &&
+          document.querySelector(".messages-inner")?.classList.contains("terminal-mode") === false;
+        checks.codexNativeActivitySurface = document.querySelectorAll(".codex-turn-activity").length >= 1 &&
+          document.querySelectorAll(".codex-activity-disclosure").length >= 2;
+        checks.codexNativeComposerSurface = Boolean(document.querySelector(".cx-composer-card")) &&
+          Boolean(document.querySelector("#composer-input")) &&
+          Boolean(document.querySelector('.cx-composer-card [data-action="toggleDictation"]'));
+        checks.codexNativeSidebarSurface = Boolean(document.querySelector(".cx-projects-section")) &&
+          Boolean(document.querySelector(".cx-recent-section")) &&
+          Boolean(document.querySelector(".cx-thread-row"));
 
         const sidebarStyle = getComputedStyle(document.querySelector(".nav-item"));
-        checks.sidebarCodexHeight = sidebarStyle.minHeight === "30px";
-        checks.sidebarCodexRadius = sidebarStyle.borderRadius === "10px";
+        checks.sidebarCodexHeight = sidebarStyle.minHeight === "34px";
+        checks.sidebarCodexRadius = sidebarStyle.borderRadius === "8px";
         checks.conversationEnvironmentBarHidden = document.querySelector(".environment-bar") === null;
         checks.conversationComposerShellPresent = Boolean(document.querySelector(".composer-shell .composer-card"));
 

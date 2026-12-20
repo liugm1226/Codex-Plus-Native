@@ -140,6 +140,7 @@ final class AppModel: ObservableObject {
     private var configuredModelSlug: String?
     private var configuredReasoningEffort: String?
     private var configuredServiceTier: String?
+    private var isSyncingCapabilityPlugins = false
     private var sleepActivity: NSObjectProtocol?
     private let dotClient = DotClient()
     private let webQuotaClient = ChatGPTWebQuotaClient()
@@ -3009,6 +3010,12 @@ final class AppModel: ObservableObject {
             completion?()
             return
         }
+        // One-way, additive migration: preserve everything already present in
+        // the independent Plus CODEX_HOME and copy only missing Codex skills
+        // and plugin payloads. The source ~/.codex directory is never mutated.
+        _ = CapabilitySyncService.syncAdditive(
+            destinationCodexHome: URL(fileURLWithPath: codexHome, isDirectory: true)
+        )
         isRefreshingCapabilities = true
         capabilitiesError = nil
         let group = DispatchGroup()
@@ -3029,7 +3036,24 @@ final class AppModel: ObservableObject {
         client.listPlugins(forceRefetch: false) { [weak self] result in
             guard let self else { group.leave(); return }
             switch result {
-            case .success(let loaded): self.plugins = loaded
+            case .success(let loaded):
+                self.synchronizeCuratedPluginsIfNeeded(loaded) { finalPlugins in
+                    self.plugins = finalPlugins
+                    let installedBefore = loaded.filter(\.installed).count
+                    let installedAfter = finalPlugins.filter(\.installed).count
+                    guard installedAfter != installedBefore else {
+                        group.leave()
+                        return
+                    }
+                    self.client.listSkills(cwds: cwds) { [weak self] skillsResult in
+                        guard let self else { group.leave(); return }
+                        if case .success(let refreshed) = skillsResult {
+                            self.skills = refreshed
+                        }
+                        group.leave()
+                    }
+                }
+                return
             case .failure(let listError):
                 self.client.installedPlugins { [weak self] fallback in
                     guard let self else { group.leave(); return }
@@ -3041,7 +3065,6 @@ final class AppModel: ObservableObject {
                 }
                 return
             }
-            group.leave()
         }
 
         group.enter()
@@ -3086,6 +3109,62 @@ final class AppModel: ObservableObject {
             }
             completion?()
         }
+    }
+
+    private func synchronizeCuratedPluginsIfNeeded(
+        _ loaded: [CodexPluginInfo],
+        completion: @escaping ([CodexPluginInfo]) -> Void
+    ) {
+        guard !isSyncingCapabilityPlugins else {
+            completion(loaded)
+            return
+        }
+        let desiredPluginIDs = CapabilitySyncService.curatedPluginIDsInstalledInSource()
+        let missing = loaded.filter { plugin in
+            desiredPluginIDs.contains(plugin.pluginID) &&
+                !plugin.installed &&
+                !plugin.marketplacePath.isEmpty
+        }
+        guard !missing.isEmpty else {
+            completion(loaded)
+            return
+        }
+        isSyncingCapabilityPlugins = true
+        var installErrors: [String] = []
+
+        func finish(_ plugins: [CodexPluginInfo]) {
+            isSyncingCapabilityPlugins = false
+            if !installErrors.isEmpty {
+                capabilitiesError = installErrors.joined(separator: "\n")
+            }
+            completion(plugins)
+        }
+
+        func installNext(_ index: Int) {
+            guard index < missing.count else {
+                client.listPlugins(forceRefetch: false) { result in
+                    switch result {
+                    case .success(let refreshed): finish(refreshed)
+                    case .failure: finish(loaded)
+                    }
+                }
+                return
+            }
+            let plugin = missing[index]
+            client.installPlugin(
+                name: plugin.name,
+                marketplacePath: plugin.marketplacePath
+            ) { result in
+                if case .failure(let error) = result {
+                    installErrors.append("Plugins: \(plugin.name): \(error.localizedDescription)")
+                }
+                DispatchQueue.main.async {
+                    installNext(index + 1)
+                }
+            }
+        }
+
+        installNext(0)
     }
 
     func toggleSkill(_ skill: CodexSkillInfo) {
@@ -3612,7 +3691,11 @@ final class AppModel: ObservableObject {
             } else if audioExtensions.contains(ext) {
                 content.append(["type": "localAudio", "path": path])
             } else {
-                content.append(["type": "text", "text": "\n\n附件：\(url.lastPathComponent)"])
+                content.append([
+                    "type": "file",
+                    "path": path,
+                    "name": url.lastPathComponent,
+                ])
             }
         }
         return content

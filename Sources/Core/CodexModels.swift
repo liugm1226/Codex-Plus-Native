@@ -153,6 +153,7 @@ struct CodexPluginInfo: Identifiable, Hashable {
     let name: String
     let version: String?
     let marketplace: String
+    let marketplacePath: String
     let sourceType: String
     let sourceValue: String
     let enabled: Bool
@@ -1062,6 +1063,7 @@ enum CodexCapabilityParser {
         var seen = Set<String>()
         for marketplace in marketplaces {
             let marketplaceName = (marketplace["name"] as? String) ?? "marketplace"
+            let marketplacePath = (marketplace["path"] as? String) ?? ""
             let plugins = marketplace["plugins"] as? [[String: Any]] ?? []
             for plugin in plugins {
                 guard let id = plugin["id"] as? String, !id.isEmpty else { continue }
@@ -1079,6 +1081,7 @@ enum CodexCapabilityParser {
                     name: (plugin["name"] as? String) ?? id,
                     version: (plugin["version"] as? String) ?? (plugin["localVersion"] as? String),
                     marketplace: marketplaceName,
+                    marketplacePath: marketplacePath,
                     sourceType: sourceType,
                     sourceValue: sourceValue,
                     enabled: (plugin["enabled"] as? Bool) ?? false,

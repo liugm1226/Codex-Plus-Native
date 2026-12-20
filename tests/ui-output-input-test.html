@@ -141,18 +141,9 @@
           checks.incrementalDomReuse = scrollerBefore === scrollerAfter;
           checks.scrollPositionPreserved = Math.abs(scrollerAfter.scrollTop - 180) <= 2;
 
-          document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
-          await wait(50);
-          checks.terminalCodexCliLayout = Boolean(document.querySelector(".codex-cli-terminal")) &&
-            document.querySelectorAll(".codex-cli-marker").length >= 2 &&
-            document.querySelectorAll(".codex-cli-label").length >= 2 &&
-            document.querySelectorAll(".codex-cli-branch").length >= 1;
-          checks.terminalHasNoWebRoleLabels = !document.querySelector(".terminal-role") &&
-            !document.querySelector(".terminal-transcript")?.textContent.includes("stdout") &&
-            !document.querySelector(".terminal-transcript")?.textContent.includes("assistant");
-
-          document.querySelector('[data-action="setRenderMode"][data-mode="artifact"]')?.click();
-          await wait(30);
+          checks.singleCodexVisualizationOnly = document.querySelector(".render-mode-toggle") === null &&
+            document.querySelector(".conversation-view")?.dataset.renderMode === "codex-native" &&
+            document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true;
 
           const input = document.querySelector("#composer-input");
           const pastedFile = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "clipboard.png", { type: "image/png" });
@@ -193,6 +184,30 @@
           await wait(220);
           input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
           checks.normalEnterStillSends = posted.some((message) => message.action === "sendPrompt");
+
+          window.__nativeAttachmentsSelected([
+            { path: "/tmp/chatgpt-plus/pasted/clipboard.png", name: "clipboard.png", kind: "image" },
+          ]);
+          await wait(30);
+          checks.composerAttachmentCard = Boolean(document.querySelector(".cx-composer-attachments .cx-attachment-card")) &&
+            Boolean(document.querySelector(".cx-composer-attachments .cx-attachment-remove"));
+          checks.composerVoiceAndModelPreserved = Boolean(document.querySelector('.cx-composer-card [data-action="openModelDial"]')) &&
+            Boolean(document.querySelector('.cx-composer-card [data-action="toggleDictation"]'));
+          window.__nativeUpdateState(makeState({
+            transcript: [
+              {
+                id: "u-attachment",
+                type: "userMessage",
+                content: [
+                  { type: "text", text: "查看截图" },
+                  { type: "localImage", path: "/tmp/chatgpt-plus/pasted/clipboard.png" },
+                  { type: "file", path: "/tmp/chatgpt-plus/Main.java", name: "Main.java" },
+                ],
+              },
+            ],
+          }));
+          await wait(30);
+          checks.messageAttachmentCard = document.querySelectorAll(".cx-message-attachments .cx-attachment-card").length === 2;
 
           window.__nativeUpdateState(makeState({
             rateLimit: {

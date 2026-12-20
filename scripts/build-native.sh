@@ -53,6 +53,7 @@ swiftc \
   "$SOURCES_DIR/App/ChatGPTNativeRouteClient.swift" \
   "$SOURCES_DIR/App/DotClient.swift" \
   "$SOURCES_DIR/App/InlineVisualization.swift" \
+  "$SOURCES_DIR/App/CapabilitySyncService.swift" \
   "$SOURCES_DIR/App/TaskNotificationManager.swift" \
   "$SOURCES_DIR/App/AppModel.swift" \
   "$SOURCES_DIR/App/WebUIView.swift" \

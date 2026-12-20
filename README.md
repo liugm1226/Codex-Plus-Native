@@ -48,9 +48,9 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 
 ![产物式可视化](docs/images/03-artifact-preview.png)
 
-### 4. 终端渲染：Codex CLI 风格活动与命令输出
+### 4. Codex 原生会话活动与命令记录
 
-![终端渲染](docs/images/04-terminal-rendering.png)
+![Codex 原生会话活动](docs/images/04-terminal-rendering.png)
 
 ### 5. 会话状态提醒：执行中、完成未读、失败与 Dock 角标
 
@@ -59,7 +59,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 ## 项目状态
 
 - 平台：macOS 13+
-- 当前版本：`0.6.6 (30)`
+- 当前版本：`0.6.7 (31)`
 - 主要语言：Swift、JavaScript、HTML、CSS
 - 仓库内容：源码、资源、构建脚本、测试与脱敏预览页
 - 不包含：账号令牌、API Key、本机私钥、个人备份、已签名 `.app`、第三方签名工具二进制
@@ -73,15 +73,16 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 - 执行完成未读显示蓝点，失败显示红点；未读数量同步到 Dock 数字角标。
 - 支持会话已读/未读切换、全部已读、完成通知及通知点击跳转。
 - 多账号隔离，凭据与登录态使用本机 macOS Keychain 保存。
+- 启动时只读检查 Codex 原生配置目录，增量补齐缺失的技能目录与插件缓存；保留 ChatGPT Plus 已有能力，不覆盖、不重复注册。
 
 ### 桌面界面
 
 - 原生 Codex 风格侧栏、会话行、紧凑顶栏和右侧摘要面板。
 - 项目/会话悬浮层、面板边框与原生中性色板对齐。
 - 侧栏竖线拖拽调宽，宽度持久化，双击恢复默认值。
-- 对话区保留两种展示模式：
-  - **产物式可视化**：文件、图片、站点、表格与 Markdown 预览。
-  - **终端渲染**：Codex CLI 风格的活动与命令输出。
+- 会话区统一使用 Codex 原生会话可视化规则，不再提供多余的模式切换；工具活动、执行中、完成、失败与停止状态均在同一阅读流中呈现。
+- Chat 输入区保留语音输入、当前模型选择组件、`@` 文件/项目/技能提及、`/` 命令、附件卡片和截图粘贴。
+- 左侧项目、会话与最近列表按 Codex 原生层级重构，保留状态指示、项目操作与会话操作。
 - 文本输入控件无浏览器默认蓝色聚焦边框。
 - 环境/项目横条仅在新建会话阶段显示，已创建会话保持只读上下文。
 
@@ -213,6 +214,19 @@ swiftc -parse-as-library -swift-version 5 \
 ```text
 UnreadThreadTrackerSelfTest passed=true
 ```
+
+能力增量同步自测：
+
+```bash
+swiftc -parse-as-library -swift-version 5 \
+  Sources/App/CapabilitySyncService.swift \
+  tests/CapabilitySyncSelfTest.swift \
+  -o /tmp/capability-sync-self-test
+
+/tmp/capability-sync-self-test
+```
+
+预期输出包含 `"passed" : true`，并验证缺失技能复制、同名技能去重、已有文件保留与重复执行幂等。
 
 ### Chrome 无头 UI 回归
 

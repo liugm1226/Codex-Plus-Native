@@ -217,8 +217,6 @@
             input.value = "@Ma";
             input.setSelectionRange(3, 3);
             input.dispatchEvent(new Event("input", { bubbles: true }));
-          } else if (visual === "terminal") {
-            document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
           } else if (visual === "preview") {
             window.__nativePreviewOpened({
               ok: true,
@@ -241,11 +239,14 @@
         checks.localLinkResolvedAbsolute = document.querySelector(".md-local-link")?.dataset.path === `${cwd}/STRADA.html`;
         checks.conversationComposerHidesEnvironmentPicker = document.querySelector(".env-project-btn") === null && document.querySelector(".environment-bar") === null;
 
-        document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
-        checks.terminalMode = document.querySelector(".messages-inner")?.classList.contains("terminal-mode") === true;
-        checks.terminalBlocks = document.querySelectorAll(".codex-cli-entry, .codex-cli-user, .codex-cli-message").length >= 3;
-        document.querySelector('[data-action="setRenderMode"][data-mode="artifact"]')?.click();
-        checks.artifactRestored = document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true;
+        checks.singleCodexVisualizationOnly = document.querySelector(".render-mode-toggle") === null &&
+          document.querySelector(".conversation-view")?.dataset.renderMode === "codex-native" &&
+          document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true &&
+          document.querySelector(".messages-inner")?.classList.contains("terminal-mode") === false;
+        checks.nativeSidebarProjectSectionsPresent = document.querySelector(".cx-projects-section") !== null &&
+          document.querySelector(".cx-recent-section") !== null && document.querySelector(".cx-nav-item") !== null;
+        checks.nativeComposerPresent = document.querySelector(".cx-composer-card") !== null &&
+          document.querySelector("#composer-input") !== null;
 
         document.querySelector('.right-panel [data-action="toggleTaskNode"]')?.click();
         checks.taskNodeExpanded = document.querySelectorAll(".task-node-detail").length === 1;
