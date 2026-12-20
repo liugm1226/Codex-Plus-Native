@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Composer Focus &amp; Environment Bar Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        localStorage.clear();
+        const sent = [];
+        window.webkit = {
+          messageHandlers: {
+            nativeBridge: {
+              postMessage(message) { sent.push(message); },
+            },
+          },
+        };
+        const now = Math.floor(Date.now() / 1000);
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const thread = {
+          id: "existing-thread",
+          title: "20261220-已创建会话",
+          preview: "已经创建的会话",
+          cwd,
+          projectId: "project-a",
+          createdAt: now - 300,
+          updatedAt: now - 20,
+          shortId: "existing",
+          hasUnreadTurn: false,
+        };
+        const makeState = ({ conversation = false, loading = false } = {}) => ({
+          auth: {
+            isAuthenticated: true,
+            email: "preview@example.com",
+            name: "测试用户",
+            statusText: "已登录 ChatGPT",
+            isSigningIn: false,
+            isAddingAccount: false,
+            isSwitchingAccount: false,
+            hasChatGPTPlanUsage: true,
+            planType: "plus",
+            avatarUrl: "",
+            avatarColorKey: "blue",
+            accounts: [],
+          },
+          connection: {
+            isConnecting: false,
+            isRefreshing: false,
+            isRefreshingModels: false,
+            isLoadingThread: loading,
+            isBusy: false,
+            isActiveThreadReady: true,
+            selectedThreadStateLabel: "本地会话已就绪",
+            codexHome: "/tmp/codex-home",
+            codexBinary: "codex",
+            projectDatabasePath: "/tmp/state.sqlite",
+            selectedModelDisplayName: "GPT-6.3 Astra",
+            selectedReasoningEffort: "medium",
+            selectedServiceTier: "",
+            usesDefaultModel: true,
+            defaultWorkingDirectory: cwd,
+            preventSleepWhileRunning: false,
+            taskCompletionNotificationsEnabled: true,
+            usesNativeChatGPTAuth: true,
+            nativeAuthStatus: "可用",
+          },
+          projects: [{ id: "project-a", name: "测试项目", roots: [cwd], primaryRoot: cwd, position: 1, pinned: false }],
+          pinnedProjectIDs: [],
+          selectedProjectID: "project-a",
+          threads: [thread],
+          unreadThreadIDs: [],
+          unreadThreadCount: 0,
+          threadGroups: [{ id: "project:project-a", title: "测试项目", projectID: "project-a", isProject: true, roots: [cwd], threads: [thread] }],
+          selectedThreadID: conversation ? thread.id : null,
+          selectedThread: conversation ? thread : null,
+          conversationSummary: {},
+          messages: [],
+          transcript: [],
+          runtimes: [],
+          mentionFiles: [],
+          threadSearch: { results: [], isSearching: false, error: "" },
+          archivedThreads: [],
+          hooks: [],
+          externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+          git: { path: "", output: "", isRefreshing: false, error: "" },
+          dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+        });
+
+        window.__nativeUpdateState(makeState({ conversation: false }));
+        await wait(40);
+
+        const newStack = document.querySelector(".composer-stack");
+        const bar = document.querySelector(".new-chat-environment-bar");
+        const card = document.querySelector(".composer-card");
+        const input = document.querySelector("#composer-input");
+        checks.newChatStackClass = newStack?.classList.contains("new-chat-composer") === true;
+        checks.newChatShowsEnvironmentBar = Boolean(bar);
+        checks.newChatBarButtons = bar?.querySelector('[data-env-menu="location"]') !== null && bar?.querySelector('[data-env-menu="project"]') !== null;
+
+        const barRect = bar?.getBoundingClientRect();
+        const cardRect = card?.getBoundingClientRect();
+        const widthDifference = barRect && cardRect ? cardRect.width - barRect.width : 0;
+        diagnostics.barWidth = Math.round(barRect?.width || 0);
+        diagnostics.cardWidth = Math.round(cardRect?.width || 0);
+        diagnostics.widthDifference = Math.round(widthDifference);
+        diagnostics.barGap = Math.round((cardRect?.top || 0) - (barRect?.bottom || 0));
+        checks.newChatBarNarrowerThanInput = widthDifference >= 80 && widthDifference <= 140;
+        checks.newChatBarCentered = Boolean(barRect && cardRect) &&
+          Math.abs((barRect.left - cardRect.left) - (cardRect.right - barRect.right)) <= 1.5;
+        checks.newChatBarAboveWithGap = Boolean(barRect && cardRect) && (cardRect.top - barRect.bottom) >= 6 && (cardRect.top - barRect.bottom) <= 12;
+        const barStyle = getComputedStyle(bar);
+        checks.newChatBarPillStyle = barStyle.borderRadius === "20px" && barStyle.height === "40px" && barStyle.borderTopWidth === "1px";
+
+        input.focus();
+        await wait(20);
+        const inputStyle = getComputedStyle(input);
+        checks.chatInputNoFocusOutline = inputStyle.outlineStyle === "none" || inputStyle.outlineWidth === "0px";
+        checks.chatInputNoFocusBorder = inputStyle.borderTopWidth === "0px" && inputStyle.boxShadow === "none";
+
+        bar?.querySelector('[data-env-menu="project"]')?.click();
+        await wait(30);
+        const envSearch = document.querySelector(".env-popover-search-input");
+        envSearch?.focus();
+        await wait(20);
+        const envSearchStyle = envSearch ? getComputedStyle(envSearch) : null;
+        checks.envMenuOpensFromNewChat = Boolean(document.querySelector(".env-popover")) && Boolean(envSearch);
+        checks.envSearchNoBlueFocus = Boolean(envSearchStyle) && envSearchStyle.outlineStyle === "none" && envSearchStyle.boxShadow === "none";
+
+        // Switching to an existing conversation must drop the creation-only picker and any open environment menu.
+        window.__nativeUpdateState(makeState({ conversation: true }));
+        await wait(40);
+        checks.conversationHidesEnvironmentBar = document.querySelector(".environment-bar") === null;
+        checks.conversationClosesEnvironmentMenu = document.querySelector(".env-popover") === null;
+        checks.conversationStackClass = document.querySelector(".composer-stack")?.classList.contains("conversation-composer-stack") === true;
+        checks.conversationComposerCardPresent = Boolean(document.querySelector(".composer-shell .composer-card"));
+
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "e", metaKey: true, altKey: true, bubbles: true, cancelable: true }));
+        await wait(20);
+        checks.conversationShortcutCannotOpenEnvironmentMenu = document.querySelector(".env-popover") === null;
+
+        document.querySelector('[data-action="openSearch"]')?.click();
+        await wait(40);
+        const searchInput = document.querySelector("#thread-search-input");
+        const searchWrap = document.querySelector(".search-field-wrap");
+        searchInput?.focus();
+        await wait(20);
+        const searchInputStyle = searchInput ? getComputedStyle(searchInput) : null;
+        const searchWrapStyle = searchWrap ? getComputedStyle(searchWrap) : null;
+        checks.searchModalOpens = Boolean(searchInput) && Boolean(searchWrap);
+        checks.searchInputNoBlueOutline = Boolean(searchInputStyle) && searchInputStyle.outlineStyle === "none" && searchInputStyle.boxShadow === "none";
+        checks.searchWrapNoBlueFocusRing = Boolean(searchWrapStyle) && searchWrapStyle.boxShadow === "none" && searchWrapStyle.borderTopColor !== "rgb(77, 132, 232)";
+
+        document.querySelector('[data-action="closeLocalModal"]')?.click();
+        await wait(20);
+        window.__nativeUpdateState(makeState({ conversation: true, loading: true }));
+        await wait(40);
+        checks.loadingConversationSkeletonHidesEnvironmentBar = document.querySelector(".conversation-view .skeleton-env-bar") === null;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

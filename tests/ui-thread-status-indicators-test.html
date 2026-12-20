@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Thread Status Indicators Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        if (new URLSearchParams(location.search).has("visual")) document.getElementById("result").style.display = "none";
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        localStorage.clear();
+        const now = Math.floor(Date.now() / 1000);
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const makeThread = (id, title, hasUnreadTurn = false) => ({
+          id, title, preview: title, cwd, projectId: "status-project",
+          createdAt: now - 120, updatedAt: now - 10, shortId: id.slice(0, 8), hasUnreadTurn,
+        });
+        const runningThread = makeThread("running-thread", "20261220-执行中会话", false);
+        const unreadThread = makeThread("unread-thread", "20261220-已完成未读会话", true);
+        const failedThread = makeThread("failed-thread", "20261220-执行失败会话", true);
+        const idleThread = makeThread("idle-thread", "20261220-已读空闲会话", false);
+        const threads = [runningThread, unreadThread, failedThread, idleThread];
+        const runtime = (threadId, patch) => ({
+          threadId, isRunning: false, activeTurnId: null, turnStartedAtMs: null,
+          statusText: "已完成", terminalStatus: "completed", planExplanation: "",
+          planSteps: [], taskNodes: [], isCompacting: false, queueCount: 0,
+          queuedMessages: [], lastError: "", ...patch,
+        });
+        const state = {
+          auth: {
+            isAuthenticated: true, email: "preview@example.com", name: "测试用户",
+            statusText: "已登录 ChatGPT", isSigningIn: false, isAddingAccount: false,
+            isSwitchingAccount: false, hasChatGPTPlanUsage: true, planType: "plus",
+            avatarUrl: "", avatarColorKey: "blue", accounts: [],
+          },
+          connection: {
+            isConnecting: false, isRefreshing: false, isRefreshingModels: false,
+            isLoadingThread: false, isBusy: true, isActiveThreadReady: true,
+            selectedThreadStateLabel: "执行中", codexHome: "/tmp/codex-home",
+            selectedModelDisplayName: "GPT-6.3 Astra", selectedReasoningEffort: "high",
+            defaultWorkingDirectory: cwd, preventSleepWhileRunning: false,
+            taskCompletionNotificationsEnabled: true, usesNativeChatGPTAuth: true,
+          },
+          projects: [{ id: "status-project", name: "状态验证", roots: [cwd], primaryRoot: cwd, position: 1, pinned: false }],
+          pinnedProjectIDs: [], selectedProjectID: "status-project",
+          threads,
+          unreadThreadIDs: ["unread-thread", "failed-thread"],
+          unreadThreadCount: 2,
+          threadGroups: [{ id: "project:status-project", title: "状态验证", projectID: "status-project", isProject: true, roots: [cwd], threads }],
+          selectedThreadID: runningThread.id,
+          selectedThread: runningThread,
+          conversationSummary: {}, messages: [], transcript: [], mentionFiles: [],
+          runtimes: [
+            runtime("running-thread", { isRunning: true, statusText: "执行中", terminalStatus: "" }),
+            runtime("unread-thread", { terminalStatus: "completed" }),
+            runtime("failed-thread", { statusText: "执行失败", terminalStatus: "failed", lastError: "boom" }),
+            runtime("idle-thread", { terminalStatus: "completed" }),
+          ],
+          threadSearch: { results: [], isSearching: false, error: "" },
+          archivedThreads: [], hooks: [],
+          externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+          git: { path: "", output: "", isRefreshing: false, error: "" },
+          dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+        };
+
+        window.__nativeUpdateState(state);
+        await wait(60);
+        const wrapFor = (id) => document.querySelector(`.thread-row[data-thread-id="${id}"]`)?.closest(".thread-row-wrap");
+        const indicatorFor = (id) => wrapFor(id)?.querySelector(".thread-status-indicator");
+
+        const runningWrap = wrapFor("running-thread");
+        const runningIndicator = indicatorFor("running-thread");
+        const spinner = runningIndicator?.querySelector(".thread-status-spinner");
+        const runningWrapRect = runningWrap?.getBoundingClientRect();
+        const runningIndicatorRect = runningIndicator?.getBoundingClientRect();
+        diagnostics.runningIndicatorRightGap = runningWrapRect && runningIndicatorRect ? Math.round(runningWrapRect.right - runningIndicatorRect.right) : -1;
+        checks.runningIndicator = runningIndicator?.classList.contains("running") === true;
+        checks.runningIndicatorTitle = runningIndicator?.getAttribute("title") === "执行中" && runningIndicator?.getAttribute("aria-label") === "执行中";
+        checks.runningIndicatorHasSpinner = Boolean(spinner);
+        const spinnerStyle = spinner ? getComputedStyle(spinner) : null;
+        checks.runningSpinnerAnimated = Boolean(spinnerStyle) && spinnerStyle.animationName.includes("thread-status-spin") && spinnerStyle.borderRadius === "50%";
+        checks.runningIndicatorAtTrailingEdge = Boolean(runningWrapRect && runningIndicatorRect) &&
+          runningIndicatorRect.left > runningWrapRect.left + runningWrapRect.width * 0.75 &&
+          runningWrapRect.right - runningIndicatorRect.right <= 14;
+
+        const unreadWrap = wrapFor("unread-thread");
+        const unreadIndicator = indicatorFor("unread-thread");
+        const unreadStyle = getComputedStyle(unreadIndicator);
+        const unreadIndicatorRect = unreadIndicator.getBoundingClientRect();
+        const unreadWrapRect = unreadWrap.getBoundingClientRect();
+        checks.unreadIndicator = unreadIndicator.classList.contains("unread") && !unreadIndicator.classList.contains("failed");
+        checks.unreadIndicatorTitle = unreadIndicator.getAttribute("title") === "已完成未读";
+        checks.unreadIndicatorDotStyle = unreadStyle.width === "7px" && unreadStyle.height === "7px" && unreadStyle.backgroundColor === "rgb(47, 140, 255)";
+        checks.unreadIndicatorAtTrailingEdge = unreadIndicatorRect.left > unreadWrapRect.left + unreadWrapRect.width * 0.75 &&
+          unreadWrapRect.right - unreadIndicatorRect.right <= 18;
+
+        const failedWrap = wrapFor("failed-thread");
+        const failedIndicator = indicatorFor("failed-thread");
+        const failedStyle = getComputedStyle(failedIndicator);
+        checks.failedIndicator = failedIndicator.classList.contains("failed") && !failedIndicator.classList.contains("unread");
+        checks.failedIndicatorTitle = failedIndicator.getAttribute("title") === "执行失败";
+        checks.failedIndicatorDotStyle = failedStyle.width === "7px" && failedStyle.height === "7px" && failedStyle.backgroundColor === "rgb(255, 95, 87)";
+        checks.failedTakesPriorityOverUnread = failedWrap.querySelectorAll(".thread-status-indicator").length === 1;
+
+        checks.idleHasNoIndicator = indicatorFor("idle-thread") === null;
+        checks.indicatorsNotInlineInTitle = document.querySelectorAll(".thread-title .thread-status-indicator").length === 0;
+        checks.noLegacyIndicators = document.querySelectorAll(".thread-running-dot, .thread-unread-badge").length === 0;
+        const selectedMoreOpacity = getComputedStyle(wrapFor("running-thread").querySelector(".thread-more-btn")).opacity;
+        diagnostics.selectedMoreOpacity = selectedMoreOpacity;
+        checks.selectedRowKeepsIndicatorInsteadOfMore = selectedMoreOpacity === "0" && Boolean(runningIndicator);
+        checks.unreadTextNotForcedBold = getComputedStyle(wrapFor("unread-thread").querySelector(".thread-title")).fontWeight === "400";
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error?.stack || error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

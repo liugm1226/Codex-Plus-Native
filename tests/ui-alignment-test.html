@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Native Alignment Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar"><div id="sidebar-top"></div><nav id="primary-nav"></nav><div id="sidebar-scroll"></div><div id="sidebar-footer"></div></aside>
+      <main id="main"><button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button><div id="banners"></div><div id="main-content"></div></main>
+    </div>
+    <div id="voice-root"></div><div id="modal-root"></div><div id="popover-root"></div><div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const posted = [];
+        window.webkit = { messageHandlers: { nativeBridge: { postMessage: (message) => posted.push(message) } } };
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const cwd = "/tmp/chatgpt-plus/输出对齐验证";
+        const now = Math.floor(Date.now() / 1000);
+        const thread = {
+          id: "alignment-thread",
+          title: "20261220-输出对齐验证",
+          preview: "验证 Codex 转录、Codex CLI 终端与原生 ChatGPT 页面",
+          cwd,
+          projectId: "alignment-project",
+          createdAt: now - 300,
+          updatedAt: now,
+          shortId: "align",
+        };
+        const completedAt = Date.now();
+        const transcript = [
+          {
+            id: "u1", type: "userMessage", turnId: "t1", _turnId: "t1",
+            _turnStartedAtMs: completedAt - 3200, _turnStatus: "completed",
+            content: [{ type: "text", text: "检查项目并修复问题" }, { type: "file", name: "Main.java" }],
+          },
+          {
+            id: "r1", type: "reasoning", turnId: "t1", _turnStatus: "completed",
+            _turnStartedAtMs: completedAt - 3200, _turnCompletedAtMs: completedAt, _turnDurationMs: 3200,
+            summary: ["检查当前实现与测试结果"], content: [], status: "completed",
+          },
+          {
+            id: "c1", type: "commandExecution", turnId: "t1", _turnStatus: "completed",
+            _turnStartedAtMs: completedAt - 3200, _turnCompletedAtMs: completedAt, _turnDurationMs: 3200,
+            command: "mvn test", cwd, aggregatedOutput: "BUILD SUCCESS\nTests run: 12", status: "completed", exitCode: 0, durationMs: 1200,
+          },
+          {
+            id: "f1", type: "fileChange", turnId: "t1", _turnStatus: "completed",
+            _turnStartedAtMs: completedAt - 3200, _turnCompletedAtMs: completedAt, _turnDurationMs: 3200,
+            status: "completed", changes: [{ path: `${cwd}/Main.java`, kind: { type: "update" }, diff: "-old\n+new" }],
+          },
+          {
+            id: "a1", type: "agentMessage", phase: "final_answer", turnId: "t1", _turnStatus: "completed",
+            _turnStartedAtMs: completedAt - 3200, _turnCompletedAtMs: completedAt, _turnDurationMs: 3200,
+            text: "**已完成**。\n\n- 命令执行成功\n- 文件修改已记录", status: "completed",
+          },
+          {
+            id: "u2", type: "userMessage", turnId: "t2", _turnId: "t2",
+            _turnStartedAtMs: completedAt - 1800, _turnStatus: "failed",
+            content: [{ type: "text", text: "执行会失败的命令" }],
+          },
+          {
+            id: "c2", type: "commandExecution", turnId: "t2", _turnStatus: "failed",
+            _turnStartedAtMs: completedAt - 1800, _turnCompletedAtMs: completedAt - 200, _turnDurationMs: 1600,
+            command: "false", cwd, aggregatedOutput: "permission denied", status: "failed", exitCode: 1,
+          },
+          {
+            id: "u3", type: "userMessage", turnId: "t3", _turnId: "t3",
+            _turnStartedAtMs: completedAt - 900, _turnStatus: "interrupted",
+            content: [{ type: "text", text: "停止长期任务" }],
+          },
+          {
+            id: "c3", type: "commandExecution", turnId: "t3", _turnStatus: "interrupted",
+            _turnStartedAtMs: completedAt - 900, _turnCompletedAtMs: completedAt - 100, _turnDurationMs: 800,
+            command: "sleep 30", cwd, aggregatedOutput: "", status: "declined", exitCode: null,
+          },
+        ];
+        const runtime = {
+          threadId: thread.id, isRunning: false, statusText: "已完成", planSteps: [], taskNodes: [],
+          tokenUsage: { remainingPercent: 82, contextTokens: 4000, modelContextWindow: 200000 },
+          queueCount: 0, queuedMessages: [], lastError: "",
+        };
+        const makeState = (extra = {}) => ({
+          auth: {
+            isAuthenticated: true, name: "测试用户", email: "test@example.com", planType: "plus", hasChatGPTPlanUsage: true,
+            isAddingAccount: false, isSwitchingAccount: false,
+            accounts: [
+              { id: "acct-a", email: "test@example.com", name: "测试用户", planType: "plus", isActive: true },
+              { id: "acct-b", email: "second@example.com", name: "第二账号", planType: "pro", isActive: false },
+            ],
+          },
+          connection: {
+            isConnecting: false, isActiveThreadReady: true, isLoadingThread: false, isBusy: false,
+            usesNativeChatGPTAuth: true, selectedThreadStateLabel: "已完成", selectedModelDisplayName: "GPT-5 Codex",
+            selectedReasoningEffort: "medium", defaultWorkingDirectory: cwd,
+          },
+          permission: { mode: "ask", label: "请求批准", description: "", modes: [] },
+          rateLimit: {
+            available: true,
+            primary: { usedPercent: 10, remainingPercent: 90, windowDurationMins: 300, resetsAt: now + 3600 },
+            secondary: { usedPercent: 25, remainingPercent: 75, windowDurationMins: 10080, resetsAt: now + 300000 },
+            creditsBalance: "0", resetCreditsAvailableCount: 0,
+          },
+          models: [{ slug: "gpt-5-codex", displayName: "GPT-5 Codex", supportedReasoningEfforts: ["low", "medium", "high"], serviceTiers: [] }],
+          selectedModelSlug: "gpt-5-codex",
+          projects: [{ id: "alignment-project", name: "对齐验证", roots: [cwd], primaryRoot: cwd, position: 1 }],
+          selectedProjectID: "alignment-project",
+          threads: [thread],
+          threadGroups: [{ id: "project:alignment-project", title: "对齐验证", projectID: "alignment-project", isProject: true, roots: [cwd], threads: [thread] }],
+          selectedThreadID: thread.id,
+          selectedThread: thread,
+          conversationSummary: { preview: "会话摘要", cwd, modelProvider: "openai" },
+          messages: [],
+          transcript,
+          runtimes: [runtime],
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isPresented: false },
+          ...extra,
+        });
+
+        window.__nativeUpdateState(makeState());
+        await wait(60);
+        const normalizationChecks = {
+          webMainSurface: getComputedStyle(document.body).backgroundColor === "rgb(24, 24, 24)",
+          webSidebarSurface: getComputedStyle(document.querySelector("#sidebar")).backgroundColor === "rgb(32, 32, 32)",
+          webNavType: getComputedStyle(document.querySelector(".nav-item")).fontSize === "14px",
+          webSidebarTypeScale: [".nav-item", ".project-row", ".project-name", ".thread-title"].every((selector) => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return style.fontSize === "14px" && style.lineHeight === "20px";
+          }),
+          webSidebarSectionType: (() => {
+            const style = getComputedStyle(document.querySelector(".section-header"));
+            return style.fontSize === "12px" && style.lineHeight === "16px";
+          })(),
+          webSidebarTitleType: getComputedStyle(document.querySelector(".product-switch")).fontSize === "18px",
+          webTitleType: getComputedStyle(document.querySelector(".conversation-title")).fontSize === "15px",
+          webBodyType: getComputedStyle(document.querySelector(".transcript-agent .markdown-body")).fontSize === "16px",
+          webUserBubble: getComputedStyle(document.querySelector(".transcript-user .message-bubble")).backgroundColor === "rgb(65, 65, 65)",
+          webRightPanelSurface: getComputedStyle(document.querySelector(".right-panel")).backgroundColor === "rgb(32, 32, 32)",
+        };
+        const visual = new URLSearchParams(location.search).get("visual") || "";
+        if (visual) {
+          document.getElementById("result").style.display = "none";
+          if (visual === "terminal") {
+            window.__nativeUpdateState(makeState({
+              transcript: [
+                { id: "u-cli", type: "userMessage", content: [{ type: "text", text: "运行完整终端场景" }] },
+                { id: "r-cli", type: "reasoning", summary: ["分析任务并确认命令结果"], content: [], status: "completed" },
+                { id: "c-ok", type: "commandExecution", command: "ls -la\nprintf 'second line'", aggregatedOutput: "README.md\nMain.java", status: "completed", exitCode: 0 },
+                { id: "c-fail", type: "commandExecution", command: "npm test", aggregatedOutput: "ERR_TEST_FAILURE", status: "failed", exitCode: 1 },
+                { id: "c-stop", type: "commandExecution", command: "sleep 30", status: "declined" },
+                { id: "m-cli", type: "mcpToolCall", server: "search", tool: "find_docs", arguments: { query: "Codex CLI" }, result: { content: [{ type: "text", text: "Found terminal docs" }] }, status: "completed" },
+                { id: "dyn-cli", type: "dynamicToolCall", namespace: "cua", tool: "click", arguments: { x: 12 }, status: "failed", error: { message: "No target" } },
+                { id: "img-cli", type: "imageView", path: "/tmp/screen.png", status: "completed" },
+                { id: "rev-cli", type: "enteredReviewMode", review: "Review completed", status: "completed" },
+                { id: "w-cli", type: "webSearch", query: "Codex docs", status: "completed" },
+                { id: "p-cli", type: "turnPlan", plan: [{ step: "检查", status: "completed" }, { step: "修复", status: "in_progress" }], explanation: "先检查再修复" },
+                { id: "f-cli", type: "fileChange", status: "completed", changes: [{ path: `${cwd}/Main.java`, kind: { type: "update" }, diff: "@@ -1,1 +1,1 @@\n-old\n+new" }] },
+                { id: "compact-cli", type: "contextCompaction", status: "completed" },
+                { id: "err-cli", type: "notice", level: "error", message: "Request failed" },
+                { id: "int-cli", type: "notice", level: "warning", message: "任务已中断" },
+                { id: "deleg-cli", type: "functionCallOutput", kind: "delegation", name: "send_message_to_thread", output: "<codex_delegation><source_thread_id>task-2</source_thread_id><input>hello</input></codex_delegation>" },
+                { id: "a-cli", type: "agentMessage", text: "**终端渲染结果**\n\n- 已按 Codex CLI 输出", status: "completed" },
+              ],
+              connection: { ...makeState().connection, isBusy: true },
+            }));
+            await wait(40);
+            document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
+            await wait(30);
+          } else if (visual === "accountmenu" || visual === "accountlist" || visual === "accounthelp") {
+            document.querySelector(".account-identity")?.click();
+            if (visual === "accountlist") document.querySelector('[data-action="toggleAccountList"]')?.click();
+            if (visual === "accounthelp") document.querySelector('[data-action="toggleAccountHelp"]')?.click();
+          } else if (visual === "settings" || visual === "personalization") {
+            document.querySelector(".account-identity")?.click();
+            document.querySelector(`.account-menu-primary [data-page="${visual === "personalization" ? "personalization" : "general"}"]`)?.click();
+          } else if (visual === "capabilities") {
+            window.__nativeUpdateState(makeState({
+              capabilities: {
+                skills: [{ id: "skill-1", name: "frontend-design", description: "前端页面设计与视觉审查", enabled: true }],
+                plugins: [{ id: "plugin-1", name: "github", description: "连接 GitHub 仓库与问题", enabled: true }],
+                mcpServers: [{ name: "figma", description: "读取设计稿与组件", enabled: true }],
+                apps: [],
+                isPresented: true,
+              },
+            }));
+            await wait(40);
+          } else if (visual === "projectmodal") {
+            document.querySelector('[data-action="createProject"]')?.click();
+          } else if (visual === "newproject") {
+            document.querySelector('[data-action="createProject"]')?.click();
+          } else if (visual === "locationmenu" || visual === "locationhover") {
+            window.__nativeUpdateState(makeState({ selectedThreadID: null, selectedThread: null }));
+            await wait(20);
+            if (visual === "locationhover") {
+              const style = document.createElement("style");
+              style.textContent = ".env-location-tooltip{opacity:1!important;visibility:visible!important;transform:none!important;transition:none!important}";
+              document.head.appendChild(style);
+            } else {
+              document.querySelector('[data-env-menu="location"]')?.click();
+            }
+          } else if (visual === "projectmenu") {
+            const projects = [
+              { id: "p1", name: "示例项目", roots: ["/tmp/projects/daily"], primaryRoot: "/tmp/projects/daily", position: 1 },
+              { id: "p2", name: "示例后端", roots: ["/tmp/projects/backend"], primaryRoot: "/tmp/projects/backend", position: 2 },
+              { id: "p3", name: "示例服务", roots: ["/tmp/projects/server"], primaryRoot: "/tmp/projects/server", position: 3 },
+              { id: "p4", name: "示例前端", roots: ["/tmp/projects/web"], primaryRoot: "/tmp/projects/web", position: 4 },
+              { id: "p5", name: "示例智能体", roots: ["/tmp/projects/agent"], primaryRoot: "/tmp/projects/agent", position: 5 },
+            ];
+            window.__nativeUpdateState(makeState({ projects, selectedProjectID: "p1", selectedThreadID: null, selectedThread: null }));
+            await wait(20);
+            document.querySelector('[data-env-menu="project"]')?.click();
+            if (new URLSearchParams(location.search).get("debug") === "1") {
+              const popover = document.querySelector(".env-popover");
+              const rect = popover?.getBoundingClientRect();
+              const style = popover ? getComputedStyle(popover) : null;
+              const result = document.getElementById("result");
+              result.style.display = "block";
+              result.textContent = JSON.stringify({ rect: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null, display: style?.display, visibility: style?.visibility, opacity: style?.opacity, zIndex: style?.zIndex, position: style?.position });
+            }
+          }
+          return;
+        }
+        const checks = {};
+        Object.assign(checks, normalizationChecks);
+        const diagnostics = {};
+        checks.avatarOfficialFallbackColor = document.querySelector(".account-identity .avatar")?.classList.contains("avatar-yellow") === true;
+        checks.avatarOfficialFallbackInitials = document.querySelector(".account-identity .avatar-initials")?.textContent === "测";
+
+        checks.twoArcQuotaMeter = document.querySelectorAll(".quota-meter-segment").length === 2;
+        window.__nativeUpdateState(makeState({ selectedThreadID: null, selectedThread: null }));
+        await wait(30);
+        checks.locationButton = document.querySelector('[data-env-menu="location"]')?.textContent.includes("此计算机") === true;
+        checks.projectButton = document.querySelector(".env-project-btn")?.textContent.includes("对齐验证") === true;
+        document.querySelector('[data-env-menu="location"]')?.click();
+        await wait(20);
+        const locationSearch = document.querySelector("#location-search-input");
+        checks.locationSearchOpen = Boolean(locationSearch) && locationSearch.placeholder === "工作位置";
+        locationSearch.value = "不存在";
+        locationSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.locationSearchFilters = document.querySelector(".env-location-popover .env-popover-option")?.hidden === true &&
+          document.querySelector(".env-location-popover .env-search-empty")?.hidden === false;
+        locationSearch.value = "此计算";
+        locationSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.locationSearchMatches = document.querySelector(".env-location-popover .env-popover-option")?.hidden === false;
+        document.body.click();
+        document.querySelector('[data-env-menu="project"]')?.click();
+        await wait(20);
+        const projectSearch = document.querySelector("#project-search-input");
+        checks.projectSearchOpen = Boolean(projectSearch) && projectSearch.placeholder === "搜索项目";
+        checks.projectListFromSidebar = document.querySelector(".env-project-popover")?.textContent.includes("对齐验证") === true;
+        checks.projectActionsPresent = document.querySelector(".env-project-popover")?.textContent.includes("新建项目") === true &&
+          document.querySelector(".env-project-popover")?.textContent.includes("不在项目中工作") === true;
+        projectSearch.value = "不存在的项目";
+        projectSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.projectSearchFilters = document.querySelector(".env-project-popover .env-popover-option[data-project-id]")?.hidden === true &&
+          document.querySelector(".env-project-popover .env-search-empty")?.hidden === false;
+        projectSearch.value = "对齐";
+        projectSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.projectSearchMatches = document.querySelector(".env-project-popover .env-popover-option[data-project-id]")?.hidden === false;
+        document.body.click();
+
+        window.__nativeUpdateState(makeState({
+          auth: {
+            ...makeState().auth,
+            name: "刘 国敏",
+            avatarColorKey: "user-123",
+            avatarUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+          },
+        }));
+        await wait(20);
+        const profileAvatar = document.querySelector(".account-identity .avatar");
+        checks.avatarProfileImagePreferred = profileAvatar?.querySelector(".avatar-image")?.getAttribute("src")?.startsWith("data:image/gif;base64,") === true;
+        checks.avatarMultiWordInitials = profileAvatar?.querySelector(".avatar-initials")?.textContent === "刘国";
+        checks.avatarOfficialHashColor = profileAvatar?.classList.contains("avatar-green") === true;
+
+        const pinProjects = [
+          { id: "pin-a", name: "项目 A", roots: [cwd], primaryRoot: cwd, position: 1 },
+          { id: "pin-b", name: "项目 B", roots: [cwd], primaryRoot: cwd, position: 2 },
+          { id: "pin-c", name: "项目 C", roots: [cwd], primaryRoot: cwd, position: 3 },
+        ];
+        posted.length = 0;
+        window.__nativeUpdateState(makeState({ projects: pinProjects, pinnedProjectIDs: ["pin-b"], threads: [], threadGroups: [] }));
+        await wait(20);
+        const orderedProjectIDs = [...document.querySelectorAll("#sidebar-scroll .project-row")].map((row) => row.dataset.projectId);
+        checks.pinnedProjectSortedFirst = orderedProjectIDs.join(",") === "pin-b,pin-a,pin-c";
+        checks.pinnedProjectMarked = document.querySelector('.project-row[data-project-id="pin-b"]')?.dataset.pinned === "1";
+        document.querySelector('.project-row[data-project-id="pin-b"] .project-more')?.click();
+        await wait(10);
+        checks.unpinProjectMenuEntry = document.querySelector('#popover-root [data-action="toggleProjectPinned"]')?.textContent.includes("取消置顶") === true;
+        document.querySelector('#popover-root [data-action="toggleProjectPinned"][data-project-id="pin-b"]')?.click();
+        await wait(10);
+        checks.toggleProjectPinnedBridge = posted.some((message) => message.action === "toggleProjectPinned" && message.payload?.projectId === "pin-b");
+        document.querySelector('.project-row[data-project-id="pin-a"] .project-more')?.click();
+        await wait(10);
+        checks.pinProjectMenuEntry = document.querySelector('#popover-root [data-action="toggleProjectPinned"]')?.textContent.includes("置顶项目") === true;
+        document.body.click();
+        window.__nativeUpdateState(makeState());
+        await wait(20);
+
+        document.querySelector('[data-action="toggleQuotaPopover"]')?.click();
+        await wait(20);
+        checks.quotaMenuOpens = Boolean(document.querySelector(".quota-menu"));
+        checks.quotaMenuHasFiveHourAndWeekly = document.querySelector(".quota-menu")?.textContent.includes("5 小时用量上限") &&
+          document.querySelector(".quota-menu")?.textContent.includes("每周限额");
+        diagnostics.quotaMenuText = document.querySelector(".quota-menu")?.textContent.trim().slice(0, 180) || "";
+
+        checks.turnActivityGroups = document.querySelectorAll(".codex-turn-activity").length >= 3;
+        const labels = [...document.querySelectorAll(".codex-turn-activity-label")].map((node) => node.textContent.trim());
+        diagnostics.activityLabels = labels;
+        checks.workedLabel = labels.some((label) => label.includes("已工作"));
+        checks.failedLabel = labels.some((label) => label.includes("执行失败"));
+        checks.stoppedLabel = labels.some((label) => label.includes("你已停止"));
+        checks.activityCollapsed = [...document.querySelectorAll(".codex-turn-activity-disclosure")].every((node) => !node.open);
+        checks.fileChangeResourceCard = Boolean(document.querySelector(".codex-turn-changes-card"));
+        checks.noSpeakerLabelsInTranscript = !document.querySelector(".messages-inner")?.textContent.includes("ChatGPT Plus");
+
+        document.querySelector('.codex-message-action[data-action="openMessageMenu"]')?.click();
+        await wait(20);
+        checks.messageMenu = Boolean(document.querySelector(".codex-message-menu"));
+        document.body.click();
+
+        document.querySelector(".codex-turn-changes-card")?.click();
+        await wait(20);
+        checks.diffModal = Boolean(document.querySelector(".diff-review-modal"));
+        checks.diffModalHasDiff = document.querySelector(".diff-review-modal")?.textContent.includes("-old");
+        document.querySelector('[data-action="closeDiffModal"]')?.click();
+
+        document.querySelector(".account-identity")?.click();
+        await wait(20);
+        const accountPrimary = document.querySelector(".account-menu-primary");
+        checks.accountMenuEntries = Boolean(accountPrimary) &&
+          ["升级订阅套餐", "个性化", "个人资料", "设置", "帮助", "退出登录"].every((label) => accountPrimary.textContent.includes(label));
+        document.querySelector('[data-action="toggleAccountList"]')?.click();
+        await wait(20);
+        checks.accountListPanel = document.querySelectorAll(".account-switch-row").length === 2;
+        const identityRect = document.querySelector(".account-menu-identity")?.getBoundingClientRect();
+        const switchPanelRect = document.querySelector(".account-switch-panel")?.getBoundingClientRect();
+        checks.accountListAnchoredToIdentity = Boolean(identityRect && switchPanelRect) &&
+          Math.abs(switchPanelRect.bottom - identityRect.bottom) <= 4 &&
+          switchPanelRect.left >= identityRect.right + 4;
+        checks.accountListHasAdd = document.querySelector(".account-add-row")?.textContent.includes("添加账户") === true;
+        checks.accountActiveChecked = document.querySelector('.account-switch-row[data-account-id="acct-a"]')?.classList.contains("selected") === true;
+        posted.length = 0;
+        document.querySelector('.account-switch-row[data-account-id="acct-b"]')?.click();
+        await wait(20);
+        checks.accountSwitchBridge = posted.some((message) => message.action === "switchAccount" && message.payload?.accountId === "acct-b");
+        posted.length = 0;
+        document.querySelector(".account-add-row")?.click();
+        await wait(20);
+        checks.addAccountBridge = posted.some((message) => message.action === "addAccount");
+        document.querySelector('[data-action="toggleAccountHelp"]')?.click();
+        await wait(20);
+        const helpPanel = document.querySelector(".account-menu-secondary:not(.account-switch-panel)");
+        const externalHelpEntries = helpPanel ? [...helpPanel.querySelectorAll('[data-action="openExternalURL"]')] : [];
+        checks.helpOnlyDownloadExternal = externalHelpEntries.length === 1 && externalHelpEntries[0].textContent.includes("下载应用");
+        checks.helpOtherEntriesNative = helpPanel?.textContent.includes("帮助中心") && helpPanel?.textContent.includes("隐私政策");
+        posted.length = 0;
+        document.querySelector('[data-action="openClientPage"][data-page="upgradePlan"]')?.click();
+        await wait(20);
+        checks.upgradeOpensInClient = posted.some((message) => message.action === "openChatGPTPage" && message.payload?.page === "upgradePlan") &&
+          !posted.some((message) => message.action === "openExternalURL");
+
+        window.webkit.messageHandlers.nativeBridge.postMessage = (message) => {
+          posted.push(message);
+          if (message.action !== "nativeWebFetch") return;
+          const { requestId, path } = message.payload || {};
+          let body = { items: [] };
+          if (path.includes("/files/library/recents")) {
+            body = { items: [{ id: "lib-1", name: "季度报告.pdf", kind: "file", updated_at: now }] };
+          } else if (path.includes("/automations")) {
+            body = { items: [{ id: "task-1", title: "每日摘要", is_enabled: true, schedule: "0 9 * * *" }] };
+          } else if (path.includes("/ps/plugins/home")) {
+            body = { featured: [{ id: "plugin-1", name: "Calendar", description: "管理日程" }] };
+          } else if (path.includes("/ps/plugins/installed")) {
+            body = { items: [] };
+          }
+          setTimeout(() => window.__nativeWebFetchResult?.({ requestId, ok: true, status: 200, body }), 10);
+        };
+
+        document.querySelector('.nav-item[data-action="openLibrary"]')?.click();
+        await wait(70);
+        checks.libraryNativePage = Boolean(document.querySelector(".native-route-page")) &&
+          document.querySelector(".native-route-page")?.textContent.includes("季度报告.pdf");
+        checks.libraryNotWebOverlay = !posted.some((message) => message.action === "openNativeRoute");
+        diagnostics.libraryText = document.querySelector(".native-route-page")?.textContent.replace(/\s+/g, " ").trim().slice(0, 180) || document.querySelector("#main-content")?.textContent.replace(/\s+/g, " ").trim().slice(0, 180) || "";
+        diagnostics.postedAfterLibrary = posted.map((message) => message.action);
+
+        document.querySelector('.nav-item[data-action="webScheduled"]')?.click();
+        await wait(70);
+        checks.scheduledNativePage = document.querySelector(".native-route-page")?.textContent.includes("每日摘要") === true;
+        checks.scheduledToggle = Boolean(document.querySelector('[data-action="toggleScheduledTask"]'));
+
+        document.querySelector('.nav-item[data-action="webPlugins"]')?.click();
+        await wait(70);
+        checks.pluginsNativePage = document.querySelector(".native-route-page")?.textContent.includes("Calendar") === true;
+        checks.pluginsInstallAction = Boolean(document.querySelector('[data-action="installWebPlugin"]'));
+
+        document.querySelector('.nav-item[data-action="newChat"]')?.click();
+        await wait(30);
+        window.__nativeUpdateState(makeState({ transcript: [
+          { id: "u-cli", type: "userMessage", content: [{ type: "text", text: "运行完整终端场景" }] },
+          { id: "r-cli", type: "reasoning", summary: ["分析任务"], content: [], _streaming: true },
+          { id: "c-ok", type: "commandExecution", command: "ls -la", aggregatedOutput: "README.md", status: "completed", exitCode: 0 },
+          { id: "c-fail", type: "commandExecution", command: "npm test", aggregatedOutput: "ERR_TEST_FAILURE", status: "failed", exitCode: 1 },
+          { id: "c-stop", type: "commandExecution", command: "sleep 30", status: "declined" },
+          { id: "m-cli", type: "mcpToolCall", server: "search", tool: "find_docs", arguments: { query: "Codex CLI" }, result: { content: [{ type: "text", text: "Found terminal docs" }] }, status: "completed" },
+          { id: "dyn-cli", type: "dynamicToolCall", namespace: "cua", tool: "click", arguments: { x: 12 }, status: "failed", error: { message: "No target" } },
+          { id: "img-cli", type: "imageView", path: "/tmp/screen.png", status: "completed" },
+          { id: "rev-cli", type: "enteredReviewMode", review: "Review completed", status: "completed" },
+          { id: "w-cli", type: "webSearch", query: "Codex docs", result: "search result", status: "completed" },
+          { id: "p-cli", type: "turnPlan", plan: [{ step: "检查", status: "in_progress" }], explanation: "计划" },
+          { id: "f-cli", type: "fileChange", status: "completed", changes: [{ path: `${cwd}/Main.java`, kind: { type: "update" }, diff: "-a\n+b" }] },
+          { id: "compact-cli", type: "contextCompaction", status: "completed" },
+          { id: "err-cli", type: "notice", level: "error", message: "Request failed" },
+          { id: "int-cli", type: "notice", level: "warning", message: "任务已中断" },
+          { id: "deleg-cli", type: "functionCallOutput", kind: "delegation", name: "send_message_to_thread", output: "<codex_delegation><source_thread_id>task-2</source_thread_id><input>hello</input></codex_delegation>" },
+          { id: "a-cli", type: "agentMessage", text: "终端渲染结果", status: "completed" },
+        ], connection: { ...makeState().connection, isBusy: true } }));
+        await wait(30);
+        document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
+        await wait(30);
+        const terminal = document.querySelector(".codex-cli-terminal");
+        checks.codexCliTerminalPresent = Boolean(terminal);
+        checks.codexCliPromptAndBullet = terminal?.textContent.includes("›") === true && document.querySelectorAll(".codex-cli-marker").length >= 2;
+        checks.codexCliBranches = document.querySelectorAll(".codex-cli-branch").length >= 1 &&
+          [...document.querySelectorAll(".codex-cli-branch")].some((node) => node.textContent.includes("└"));
+        checks.codexCliBash = Boolean(document.querySelector(".codex-cli-command")) &&
+          terminal?.textContent.includes("Ran ls -la") === true;
+        checks.codexCliFailedAndDeclined = Boolean(document.querySelector(".codex-cli-command.status-failed")) &&
+          Boolean(document.querySelector(".codex-cli-command.status-declined")) &&
+          terminal?.textContent.includes("Exited (status 1)") === true;
+        checks.codexCliNoOutput = terminal?.textContent.includes("(no output)") === true;
+        checks.codexCliMcp = document.querySelector(".codex-cli-mcp")?.textContent.includes("Called search.find_docs") === true;
+        checks.codexCliDynamicError = document.querySelector(".codex-cli-mcp.status-failed")?.textContent.includes("cua.click") === true &&
+          document.querySelector(".codex-cli-mcp.status-failed")?.textContent.includes("Error: No target") === true;
+        checks.codexCliImage = document.querySelector(".codex-cli-image")?.textContent.includes("Viewed image /tmp/screen.png") === true;
+        checks.codexCliReview = document.querySelector(".codex-cli-review")?.textContent.includes("Entered review mode") === true;
+        checks.codexCliWebSearch = document.querySelector(".codex-cli-web")?.textContent.includes("Searched the web") === true;
+        checks.codexCliPlan = document.querySelector(".codex-cli-plan")?.textContent.includes("Updated Plan") === true;
+        checks.codexCliEdit = document.querySelector(".codex-cli-edit")?.textContent.includes("Edited Main.java") === true;
+        checks.codexCliCompaction = document.querySelector(".codex-cli-compaction")?.textContent.includes("Compacted conversation") === true;
+        checks.codexCliErrorNotice = document.querySelector(".codex-cli-notice.notice-error")?.textContent.includes("Request failed") === true;
+        checks.codexCliInterrupted = document.querySelector(".codex-cli-notice.notice-warning")?.textContent.includes("Conversation interrupted") === true;
+        checks.codexCliDelegation = [...document.querySelectorAll(".codex-cli-activity")].some((node) => node.textContent.includes("Sent by Codex") && node.textContent.includes("task-2"));
+        checks.codexCliWorking = document.querySelector(".codex-cli-working")?.textContent.includes("esc to interrupt") === true;
+        checks.terminalHasNoClaudeClasses = !document.querySelector('[class*="claude-"]');
+        diagnostics.terminalText = terminal?.textContent.replace(/\s+/g, " ").trim().slice(0, 360) || "";
+
+        const sidebarStyle = getComputedStyle(document.querySelector(".nav-item"));
+        checks.sidebarCodexHeight = sidebarStyle.minHeight === "30px";
+        checks.sidebarCodexRadius = sidebarStyle.borderRadius === "10px";
+        checks.conversationEnvironmentBarHidden = document.querySelector(".environment-bar") === null;
+        checks.conversationComposerShellPresent = Boolean(document.querySelector(".composer-shell .composer-card"));
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error?.stack || error) }, null, 2);
+      });
+    </script>
+  </body>
+</html>

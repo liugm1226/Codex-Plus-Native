@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>ChatGPT Plus Scroll Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar"><div id="sidebar-top"></div><nav id="primary-nav"></nav><div id="sidebar-scroll"></div><div id="sidebar-footer"></div></aside>
+      <main id="main"><button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button><div id="banners"></div><div id="main-content"></div></main>
+    </div>
+    <div id="voice-root"></div><div id="modal-root"></div><div id="popover-root"></div><div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (() => {
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const now = Math.floor(Date.now() / 1000);
+        const thread = { id: "scroll-thread", title: "20261220-滚动回归测试", preview: "scroll", cwd, projectId: "p1", createdAt: now - 60, updatedAt: now, shortId: "scroll" };
+        let sequence = 0;
+        let messages = Array.from({ length: 36 }, (_, index) => ({
+          id: `m-${index}`,
+          role: index % 2 ? "assistant" : "user",
+          text: `第 ${index + 1} 条测试消息。\n\n这里是用于验证流式刷新时滚动位置保持稳定的内容。`,
+          isStreaming: false,
+        }));
+        const makeState = () => ({
+          auth: { isAuthenticated: true, name: "测试用户", planType: "plus", hasChatGPTPlanUsage: true },
+          connection: { isConnecting: false, isActiveThreadReady: true, isLoadingThread: false, isBusy: true, usesNativeChatGPTAuth: true, selectedThreadStateLabel: "本地会话执行中", selectedModelDisplayName: "GPT-5 Codex" },
+          permission: { mode: "ask", label: "请求批准", description: "", modes: [] },
+          rateLimit: { available: true, remainingPercent: 80, usedPercent: 20, planType: "plus" },
+          models: [{ slug: "gpt-5-codex", displayName: "GPT-5 Codex", serviceTiers: [], supportedReasoningEfforts: ["medium"] }],
+          selectedModelSlug: "gpt-5-codex",
+          projects: [{ id: "p1", name: "测试项目", roots: [cwd], primaryRoot: cwd, position: 1 }],
+          selectedProjectID: "p1",
+          threads: [thread],
+          threadGroups: [],
+          selectedThreadID: thread.id,
+          selectedThread: thread,
+          messages: messages.slice(),
+          transcript: [],
+          runtimes: [{ threadId: thread.id, isRunning: true, statusText: "执行中", planSteps: [], taskNodes: [], tokenUsage: {}, queueCount: 0, queuedMessages: [], lastError: "" }],
+        });
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const scroller = () => document.querySelector(".messages-scroll");
+        const pushRapidUpdates = async (count) => {
+          for (let i = 0; i < count; i += 1) {
+            sequence += 1;
+            messages.push({ id: `u-${sequence}`, role: "assistant", text: `流式更新 ${sequence}\n\n- 新内容继续追加在底部`, isStreaming: true });
+            window.__nativeUpdateState(makeState());
+          }
+          await wait(120);
+        };
+        (async () => {
+          window.__nativeUpdateState(makeState());
+          await wait(60);
+          let el = scroller();
+          el.scrollTop = el.scrollHeight;
+          await wait(40);
+          const bottomDistanceBefore = el.scrollHeight - el.scrollTop - el.clientHeight;
+          await pushRapidUpdates(12);
+          el = scroller();
+          const bottomDistanceAfter = el.scrollHeight - el.scrollTop - el.clientHeight;
+
+          el.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true, cancelable: true }));
+          el.scrollTop = 140;
+          await wait(40);
+          const manualTopBefore = el.scrollTop;
+          await pushRapidUpdates(12);
+          el = scroller();
+          const manualTopAfter = el.scrollTop;
+
+          el.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true, cancelable: true }));
+          el.scrollTop = 140;
+          await wait(40);
+          const manualTrace = [el.scrollTop];
+          for (let i = 0; i < 4; i += 1) {
+            sequence += 1;
+            messages.push({ id: `trace-${sequence}`, role: "assistant", text: `轨迹更新 ${sequence}`, isStreaming: true });
+            window.__nativeUpdateState(makeState());
+            await wait(40);
+            manualTrace.push(scroller().scrollTop);
+          }
+
+          const passed = bottomDistanceAfter <= 60 && Math.abs(manualTopAfter - manualTopBefore) <= 2;
+          document.getElementById("result").textContent = JSON.stringify({
+            passed,
+            bottomDistanceBefore,
+            bottomDistanceAfter,
+            manualTopBefore,
+            manualTopAfter,
+            manualTrace,
+          });
+        })().catch((error) => {
+          document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error) });
+        });
+      })();
+    </script>
+  </body>
+</html>

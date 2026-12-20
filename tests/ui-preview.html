@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus UI Preview</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar" title="显示侧栏" aria-label="显示侧栏">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      const cwd = "/tmp/chatgpt-plus/测试项目";
+      const now = Math.floor(Date.now() / 1000);
+      const previewQueryMode = new URLSearchParams(location.search).get("preview") || "";
+      const signinPreview = previewQueryMode === "signin";
+      const thread = {
+        id: "preview-thread-001",
+        title: "20261220-你好",
+        preview: "请帮我整理项目说明",
+        cwd,
+        projectId: "preview-project",
+        createdAt: now - 600,
+        updatedAt: now - 60,
+        shortId: "preview-",
+      };
+      window.__nativeUpdateState({
+        auth: {
+          isAuthenticated: !signinPreview,
+          email: signinPreview ? "" : "preview@example.com",
+          name: signinPreview ? "" : "测试用户",
+          statusText: signinPreview ? "请先使用 ChatGPT 账号登录" : "已登录 ChatGPT，套餐授权可用",
+          isSigningIn: false,
+          hasChatGPTPlanUsage: true,
+          planType: "plus",
+        },
+        connection: {
+          statusText: "已连接 ChatGPT Plus",
+          isConnecting: previewQueryMode === "skeleton",
+          isActiveThreadReady: previewQueryMode !== "skeleton",
+          isLoadingThread: previewQueryMode === "loading",
+          isBusy: false,
+          selectedThreadStateLabel: "本地会话已就绪",
+          usesNativeChatGPTAuth: true,
+          nativeAuthStatus: "官方 ChatGPT 套餐认证已启用",
+          selectedModelDisplayName: "GPT-6.3 Astra",
+          selectedReasoningEffort: "low",
+        },
+        permission: {
+          mode: "full-access",
+          label: "完全访问",
+          description: "可读取和修改当前工作区并执行命令。",
+          modes: [],
+        },
+        rateLimit: {
+          available: true,
+          remainingPercent: 93,
+          usedPercent: 7,
+          resetsAt: now + 86400,
+          planType: "plus",
+          updatedAt: now,
+          error: "",
+          isRefreshing: false,
+          primary: { usedPercent: 4, remainingPercent: 96, windowDurationMins: 300, resetsAt: now + 16020 },
+          secondary: { usedPercent: 1, remainingPercent: 99, windowDurationMins: 10080, resetsAt: now + 567600 },
+          creditsBalance: "0",
+          creditsHasCredits: false,
+          creditsUnlimited: false,
+          resetCreditsAvailableCount: 0,
+        },
+        models: [{ slug: "gpt-5-codex", displayName: "GPT-6.3 Astra", serviceTiers: [], supportedReasoningEfforts: ["low", "medium", "high", "xhigh"] }],
+        selectedModelSlug: "gpt-5-codex",
+        projects: previewQueryMode === "skeleton" || signinPreview ? [] : [{ id: "preview-project", name: "测试项目", roots: [cwd], primaryRoot: cwd, position: 1 }],
+        selectedProjectID: previewQueryMode === "skeleton" || signinPreview ? null : "preview-project",
+        threads: previewQueryMode === "skeleton" || signinPreview ? [] : [thread],
+        threadGroups: previewQueryMode === "skeleton" || signinPreview ? [] : [{ id: "project:preview-project", title: "测试项目", projectID: "preview-project", isProject: true, roots: [cwd], threads: [thread] }],
+        selectedThreadID: previewQueryMode === "skeleton" || signinPreview ? null : thread.id,
+        selectedThread: previewQueryMode === "skeleton" || signinPreview ? null : thread,
+        messages: [
+          { id: "m1", role: "user", text: "帮我整理这个页面的布局与交互说明。", isStreaming: false },
+          { id: "m2", role: "assistant", text: "已完成页面布局整理。\n\n## 调整内容\n\n- 会话区与右侧任务面板保持独立列\n- 普通回复使用 Markdown 阅读区\n- 工具调用保留可折叠活动卡片\n\n```css\n.conversation-main { min-width: 0; }\n```", isStreaming: false },
+        ],
+        transcript: [],
+        runtimes: [{
+          threadId: thread.id,
+          isRunning: false,
+          activeTurnId: null,
+          statusText: "就绪",
+          planSteps: [],
+          taskNodes: [
+            { id: "n1", kind: "command", title: "检查项目文件", detail: "find . -maxdepth 2 -type f", status: "completed", exitCode: 0, durationMs: 1280 },
+          ],
+          tokenUsage: { totalTokens: 18240, inputTokens: 12200, cachedInputTokens: 3200, outputTokens: 2840, reasoningOutputTokens: 640, contextTokens: 18240, modelContextWindow: 258000, remainingPercent: 93, updatedAt: now },
+          isCompacting: false,
+          queueCount: 0,
+          queuedMessages: [],
+          lastError: "",
+        }],
+      });
+      const previewMode = previewQueryMode === "skeleton" || previewQueryMode === "loading" ? "" : previewQueryMode;
+      const action = previewMode === "permission" ? "openPermissionMenu"
+        : previewMode === "model" ? "openModelDial"
+        : previewMode === "picker" ? "openModelDial"
+        : previewMode === "quota" ? "toggleQuotaPopover"
+        : previewMode === "account" ? "toggleAccountMenu"
+        : "";
+      if (action) document.querySelector(`[data-action="${action}"]`)?.click();
+      if (previewMode === "account") {
+        document.querySelector('[data-action="toggleAccountHelp"]')?.click();
+      }
+      if (previewMode === "picker") {
+        document.querySelector('[data-action="openFullModelPicker"]')?.click();
+      }
+      if (new URLSearchParams(location.search).get("debug") === "1") {
+        const selector = previewMode === "permission" ? ".permission-popover"
+          : previewMode === "model" ? ".model-dial-popover"
+          : previewMode === "picker" ? ".model-picker-layout"
+          : previewMode === "quota" ? ".account-quota-wrap.menu-open .quota-menu"
+          : previewMode === "account" ? ".account-menu-shell"
+          : ".popover";
+        const popover = document.querySelector(selector);
+        const output = document.createElement("pre");
+        output.id = "debug-rect";
+        if (popover) {
+          const rect = popover.getBoundingClientRect();
+          const style = getComputedStyle(popover);
+          output.textContent = JSON.stringify({ rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, visibility: style.visibility, opacity: style.opacity, display: style.display, background: style.backgroundColor, zIndex: style.zIndex, position: style.position, innerHeight: window.innerHeight, innerWidth: window.innerWidth });
+        }
+        document.body.appendChild(output);
+      }
+    </script>
+  </body>
+</html>

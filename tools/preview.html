@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Preview</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+    <script>
+      const params = new URLSearchParams(location.search);
+      const mode = params.get("mode") || "home";
+      const baseState = {
+        auth: {
+          isAuthenticated: mode !== "signin",
+          email: "preview@example.com",
+          name: "测试用户",
+          statusText: "已登录 ChatGPT，套餐授权可用",
+          isSigningIn: false,
+          hasChatGPTPlanUsage: true,
+        },
+        connection: {
+          statusText: "已连接 ChatGPT Plus",
+          isConnecting: false,
+          isRefreshing: false,
+          isRefreshingModels: false,
+          isLoadingThread: false,
+          isBusy: false,
+          isActiveThreadReady: true,
+          selectedThreadStateLabel: "本地会话已就绪",
+          codexHome: "/tmp/chatgpt-plus/codex-home",
+          codexBinary: "/usr/local/bin/codex",
+          projectDatabasePath: "/tmp/chatgpt-plus/codex-home/state_5.sqlite",
+          selectedModelDisplayName: "GPT-6.3 Astra",
+          selectedReasoningEffort: "low",
+          selectedServiceTier: "",
+          usesDefaultModel: true,
+          defaultWorkingDirectory: "/tmp/chatgpt-plus/workspace",
+          preventSleepWhileRunning: false,
+          taskCompletionNotificationsEnabled: true,
+          usesNativeChatGPTAuth: true,
+          nativeAuthStatus: "官方 ChatGPT 套餐认证已启用",
+        },
+        models: [
+          { slug: "gpt-6.3-astra", displayName: "GPT-6.3-Astra", description: "默认模型", defaultReasoningEffort: "low", supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"], isDefault: true, upgrade: "", retirementAt: null, serviceTiers: [], defaultServiceTier: "", inputModalities: ["text", "image"] },
+          { slug: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", description: "", defaultReasoningEffort: "low", supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra"], isDefault: false, upgrade: "", retirementAt: null, serviceTiers: [], defaultServiceTier: "", inputModalities: ["text", "image"] },
+          { slug: "gpt-5.6-sol", displayName: "GPT-5.6-Sol", description: "", defaultReasoningEffort: "low", supportedReasoningEfforts: ["low", "medium", "high"], isDefault: false, upgrade: "gpt-6-sol", retirementAt: 1798070400, serviceTiers: [], defaultServiceTier: "", inputModalities: ["text"] },
+        ],
+        selectedModelSlug: "gpt-6.3-astra",
+        projects: [
+          { id: "project-1", name: "示例项目", roots: ["/tmp/chatgpt-plus/project"], primaryRoot: "/tmp/chatgpt-plus/project", position: 0 },
+        ],
+        selectedProjectID: "project-1",
+        threads: [
+          { id: "thread-1", title: "示例会话 A", preview: "示例任务内容", cwd: "/tmp/chatgpt-plus/project", projectId: "project-1", updatedAt: 1797696000, shortId: "01a28e3d" },
+          { id: "thread-2", title: "示例会话 B", preview: "示例预览内容", cwd: "/tmp/chatgpt-plus/project", projectId: "project-1", updatedAt: 1797692000, shortId: "01a28e3d" },
+        ],
+        threadGroups: [
+          { id: "project:project-1", title: "示例项目", isProject: true, projectID: "project-1", roots: ["/tmp/chatgpt-plus/project"], threads: [
+            { id: "thread-1", title: "示例会话 A", preview: "示例任务内容", cwd: "/tmp/chatgpt-plus/project", projectId: "project-1", updatedAt: 1797696000, shortId: "01a28e3d" },
+            { id: "thread-2", title: "示例会话 B", preview: "示例预览内容", cwd: "/tmp/chatgpt-plus/project", projectId: "project-1", updatedAt: 1797692000, shortId: "01a28e3d" },
+          ] },
+        ],
+        selectedThreadID: mode === "conversation" ? "thread-1" : null,
+        selectedThread: mode === "conversation" ? { id: "thread-1", title: "示例会话 A", preview: "示例任务内容", cwd: "/tmp/chatgpt-plus/project", projectId: "project-1", updatedAt: 1797696000, shortId: "01a28e3d" } : null,
+        messages: mode === "conversation" ? [
+          { id: "m1", role: "user", text: "帮我检查这个本地项目，并说明如何继续开发。", isStreaming: false },
+          { id: "m2", role: "assistant", text: "我会先读取项目结构和关键配置，然后给出下一步执行计划。\\n\\n```bash\\nls -la\\nfind . -maxdepth 2 -type f\\n```", isStreaming: false },
+        ] : [],
+        errorMessage: "",
+        infoMessage: "",
+        approvalPrompt: null,
+        permission: {
+          mode: "ask",
+          label: "请求批准",
+          description: "可以修改当前工作区，执行命令或敏感操作前请求批准。",
+          modes: [
+            { id: "read-only", label: "只读", description: "只允许读取项目内容" },
+            { id: "ask", label: "请求批准", description: "修改和执行前请求批准" },
+            { id: "full-access", label: "完全访问", description: "不再逐次请求批准" },
+          ],
+        },
+        rateLimit: {
+          available: true,
+          remainingPercent: 100,
+          usedPercent: 0,
+          resetsAt: 1799000000,
+          windowDurationMins: 10080,
+          limitId: "codex",
+          planType: "plus",
+          updatedAt: 1797696000,
+          error: "",
+          isRefreshing: false,
+        },
+        voice: {
+          phase: "idle",
+          statusText: "轻点麦克风开始语音对话",
+          error: "",
+          threadId: null,
+          selected: "juniper",
+          voices: [{ voice: "juniper", name: "Juniper", description: "温和清晰", accent: "中文", previewUrl: "" }],
+          isRefreshingSettings: false,
+          userTranscript: "",
+          assistantTranscript: "",
+          isPresented: false,
+        },
+        runtimes: [],
+        config: {
+          developerInstructions: "始终使用中文回答。",
+          isRefreshing: false,
+          modelProvider: "openai",
+        },
+        archivedThreads: [],
+        archivedLoading: false,
+        hooks: [],
+        dot: { profileName: "Dot", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+        capabilities: {
+          skills: [
+            { id: "skill-1", name: "frontend-design", description: "创建高质量、具有明确视觉方向的前端界面。", scope: "user", path: "/tmp/chatgpt-plus/skills/frontend-design/SKILL.md", enabled: true, pluginId: "" },
+            { id: "skill-2", name: "tdd", description: "用测试驱动开发推进代码实现和验证。", scope: "user", path: "/tmp/chatgpt-plus/skills/tdd/SKILL.md", enabled: true, pluginId: "" },
+          ],
+          plugins: [],
+          mcpServers: [],
+          apps: [],
+          isRefreshing: false,
+          error: "",
+          isPresented: mode === "capabilities",
+        },
+      };
+      window.webkit = {
+        messageHandlers: {
+          nativeBridge: {
+            postMessage(message) {
+              if (message.action === "ready") {
+                if (mode === "capabilities") baseState.capabilities.isPresented = true;
+                window.__nativeUpdateState(baseState);
+                if (mode === "settings") window.__nativeOpenSettings();
+                if (mode === "model") {
+                  document.querySelector('[data-action="openModelDial"]')?.click();
+                  requestAnimationFrame(() => {
+                    const el = document.querySelector('.model-dial-popover');
+                    if (el) el.setAttribute('data-debug', `${getComputedStyle(el).display}|${getComputedStyle(el).visibility}|${getComputedStyle(el).opacity}|${JSON.stringify(el.getBoundingClientRect().toJSON())}`);
+                  });
+                }
+                if (mode === "picker") { document.querySelector('[data-action="openModelDial"]')?.click(); document.querySelector('[data-action="openFullModelPicker"]')?.click(); }
+              }
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar" title="显示侧栏">☰</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <script src="../Resources/WebUI/app.js"></script>
+  </body>
+</html>

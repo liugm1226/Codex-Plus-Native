@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Output and Input Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar"><div id="sidebar-top"></div><nav id="primary-nav"></nav><div id="sidebar-scroll"></div><div id="sidebar-footer"></div></aside>
+      <main id="main"><button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button><div id="banners"></div><div id="main-content"></div></main>
+    </div>
+    <div id="voice-root"></div><div id="modal-root"></div><div id="popover-root"></div><div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (() => {
+        const posted = [];
+        window.webkit = { messageHandlers: { nativeBridge: { postMessage: (message) => posted.push(message) } } };
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const cwd = "/tmp/chatgpt-plus/输出模式验证";
+        const now = Math.floor(Date.now() / 1000);
+        const thread = {
+          id: "visualization-thread",
+          title: "20261220-输出模式验证",
+          preview: "验证 Codex 产物式与 Codex CLI 终端输出规则",
+          cwd,
+          projectId: "visualization-project",
+          createdAt: now - 120,
+          updatedAt: now,
+          shortId: "visual",
+        };
+        const transcript = [
+          { id: "u1", type: "userMessage", content: [{ type: "text", text: "请运行检查并修复问题" }] },
+          {
+            id: "r1",
+            type: "reasoning",
+            summary: ["先检查当前输出模式状态"],
+            content: [],
+            status: "completed",
+          },
+          {
+            id: "c1",
+            type: "commandExecution",
+            command: "printf 'ok\\n'",
+            cwd,
+            aggregatedOutput: "ok\n",
+            status: "completed",
+            exitCode: 0,
+            durationMs: 1200,
+          },
+          {
+            id: "c2",
+            type: "commandExecution",
+            command: "sleep 5",
+            cwd,
+            aggregatedOutput: "",
+            status: "inProgress",
+            _streaming: true,
+          },
+          { id: "f1", type: "fileChange", status: "completed", changes: [{ path: `${cwd}/Main.java`, kind: { type: "update" } }] },
+          { id: "a1", type: "agentMessage", phase: "final_answer", text: "**已完成**。\n\n- 输出规则已对齐", status: "completed" },
+          ...Array.from({ length: 18 }, (_, index) => ({
+            id: `filler-${index}`,
+            type: "agentMessage",
+            phase: "final_answer",
+            text: `补充说明 ${index + 1}。\n\n这一段用于保证会话可以纵向滚动，并验证增量渲染不会改变用户当前的滚动位置。`,
+            status: "completed",
+          })),
+        ];
+        const runtime = {
+          threadId: thread.id,
+          isRunning: true,
+          statusText: "执行中",
+          planSteps: [],
+          taskNodes: [],
+          tokenUsage: { remainingPercent: 80, contextTokens: 1200, modelContextWindow: 200000 },
+          queueCount: 0,
+          queuedMessages: [],
+          lastError: "",
+        };
+        const makeState = (extra = {}) => ({
+          auth: { isAuthenticated: true, name: "测试用户", planType: "plus", hasChatGPTPlanUsage: true },
+          connection: {
+            isConnecting: false,
+            isActiveThreadReady: true,
+            isLoadingThread: false,
+            isBusy: true,
+            usesNativeChatGPTAuth: false,
+            selectedThreadStateLabel: "执行中",
+            selectedModelDisplayName: "GPT-5 Codex",
+            selectedReasoningEffort: "medium",
+          },
+          permission: { mode: "ask", label: "请求批准", description: "", modes: [] },
+          rateLimit: { available: true, remainingPercent: 80, usedPercent: 20, planType: "plus" },
+          models: [{ slug: "gpt-5-codex", displayName: "GPT-5 Codex", serviceTiers: [], supportedReasoningEfforts: ["medium"] }],
+          selectedModelSlug: "gpt-5-codex",
+          projects: [{ id: "visualization-project", name: "输出验证", roots: [cwd], primaryRoot: cwd, position: 1 }],
+          selectedProjectID: "visualization-project",
+          threads: [thread],
+          threadGroups: [{ id: "project:visualization-project", title: "输出验证", projectID: "visualization-project", isProject: true, roots: [cwd], threads: [thread] }],
+          selectedThreadID: thread.id,
+          selectedThread: thread,
+          transcript,
+          messages: [],
+          runtimes: [runtime],
+          ...extra,
+        });
+
+        (async () => {
+          const checks = {};
+          const diagnostics = {};
+          window.__nativeUpdateState(makeState());
+          await wait(80);
+
+          const shell = document.querySelector(".composer-shell");
+          const bar = document.querySelector(".environment-bar");
+          const card = document.querySelector(".composer-card");
+          checks.conversationComposerHidesEnvironmentBar = !bar;
+          checks.conversationComposerSingleCard = Boolean(shell && card) && shell.contains(card);
+
+          checks.artifactHasNoSpeakerLabels = !document.querySelector(".message-author") &&
+            !document.querySelector(".transcript-agent")?.textContent.includes("ChatGPT Plus") &&
+            !document.querySelector(".transcript-user")?.textContent.trim().startsWith("你");
+          checks.artifactUsesCodexActivityRows = document.querySelectorAll(".codex-activity-disclosure").length >= 3;
+          checks.completedActivityCollapsed = document.querySelector(".activity-command.status-completed .codex-activity-disclosure")?.open === false;
+          checks.runningActivityVisible = document.querySelector(".activity-command.status-inProgress .codex-activity-disclosure")?.open === true;
+
+          const scrollerBefore = document.querySelector(".messages-scroll");
+          scrollerBefore.dispatchEvent(new WheelEvent("wheel", { deltaY: -180, bubbles: true, cancelable: true }));
+          scrollerBefore.scrollTop = 180;
+          await wait(20);
+          window.__nativeUpdateState(makeState({
+            transcript: transcript.map((item) => item.id === "c2" ? { ...item, command: "sleep 6" } : item),
+          }));
+          await wait(30);
+          const scrollerAfter = document.querySelector(".messages-scroll");
+          diagnostics.scrollBefore = 180;
+          diagnostics.scrollAfter = scrollerAfter.scrollTop;
+          checks.incrementalDomReuse = scrollerBefore === scrollerAfter;
+          checks.scrollPositionPreserved = Math.abs(scrollerAfter.scrollTop - 180) <= 2;
+
+          document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
+          await wait(50);
+          checks.terminalCodexCliLayout = Boolean(document.querySelector(".codex-cli-terminal")) &&
+            document.querySelectorAll(".codex-cli-marker").length >= 2 &&
+            document.querySelectorAll(".codex-cli-label").length >= 2 &&
+            document.querySelectorAll(".codex-cli-branch").length >= 1;
+          checks.terminalHasNoWebRoleLabels = !document.querySelector(".terminal-role") &&
+            !document.querySelector(".terminal-transcript")?.textContent.includes("stdout") &&
+            !document.querySelector(".terminal-transcript")?.textContent.includes("assistant");
+
+          document.querySelector('[data-action="setRenderMode"][data-mode="artifact"]')?.click();
+          await wait(30);
+
+          const input = document.querySelector("#composer-input");
+          const pastedFile = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "clipboard.png", { type: "image/png" });
+          const nativeFileReader = window.FileReader;
+          window.FileReader = class {
+            readAsDataURL(file) {
+              this.result = "data:image/png;base64,iVBORw0KGgo=";
+              if (typeof this.onload === "function") this.onload();
+            }
+          };
+          const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+          Object.defineProperty(pasteEvent, "clipboardData", {
+            value: {
+              items: [{ kind: "file", type: "image/png", getAsFile: () => pastedFile }],
+              files: [pastedFile],
+            },
+          });
+          diagnostics.pasteItems = pasteEvent.clipboardData.items.length;
+          diagnostics.pasteDispatched = input.dispatchEvent(pasteEvent);
+          window.FileReader = nativeFileReader;
+          await wait(40);
+          diagnostics.pasteInputId = input.id;
+          diagnostics.pastePosted = posted.map((message) => message.action);
+          const pasteMessage = posted.find((message) => message.action === "savePastedAttachment");
+          checks.screenshotPasteBridge = Boolean(pasteMessage) &&
+            pasteMessage.payload.mimeType === "image/png" &&
+            String(pasteMessage.payload.dataBase64 || "").startsWith("data:image/png;base64,");
+
+          posted.length = 0;
+          input.value = "nihao";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "nihao" }));
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+          checks.imeCompositionEnterBlocked = !posted.some((message) => message.action === "sendPrompt");
+          input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "你好" }));
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+          checks.imeCommitEnterDebounced = !posted.some((message) => message.action === "sendPrompt");
+          await wait(220);
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+          checks.normalEnterStillSends = posted.some((message) => message.action === "sendPrompt");
+
+          window.__nativeUpdateState(makeState({
+            rateLimit: {
+              available: false,
+              remainingPercent: 0,
+              usedPercent: 0,
+              planType: "plus",
+              isRefreshing: false,
+              error: "需要先在本机完成一次 ChatGPT 网页会话登录，才能读取实时套餐额度。",
+            },
+          }));
+          await wait(30);
+          document.querySelector('[data-action="toggleQuotaPopover"]')?.click();
+          await wait(30);
+          checks.quotaWebSessionAction = Boolean(document.querySelector('[data-action="openChatGPTWebSession"]'));
+
+          const passed = Object.values(checks).every(Boolean);
+          document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+        })().catch((error) => {
+          document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error) }, null, 2);
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Native Window Chrome Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        const visualMode = new URLSearchParams(location.search).has("visual");
+        if (visualMode) document.getElementById("result").style.display = "none";
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        localStorage.clear();
+        const now = Math.floor(Date.now() / 1000);
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const thread = {
+          id: "chrome-thread", title: "20261220-原生窗口对齐", preview: "检查原生标题栏",
+          cwd, projectId: "chrome-project", createdAt: now - 120, updatedAt: now - 10,
+          shortId: "chrome-t", hasUnreadTurn: false,
+        };
+        const state = {
+          auth: {
+            isAuthenticated: true, email: "preview@example.com", name: "测试用户",
+            statusText: "已登录 ChatGPT", isSigningIn: false, isAddingAccount: false,
+            isSwitchingAccount: false, hasChatGPTPlanUsage: true, planType: "plus",
+            avatarUrl: "", avatarColorKey: "blue", accounts: [],
+          },
+          connection: {
+            isConnecting: false, isRefreshing: false, isRefreshingModels: false,
+            isLoadingThread: false, isBusy: false, isActiveThreadReady: true,
+            selectedThreadStateLabel: "本地会话已就绪", codexHome: "/tmp/codex-home",
+            selectedModelDisplayName: "GPT-6.3 Astra", selectedReasoningEffort: "high",
+            defaultWorkingDirectory: cwd, preventSleepWhileRunning: false,
+            taskCompletionNotificationsEnabled: true, usesNativeChatGPTAuth: true,
+          },
+          projects: [{ id: "chrome-project", name: "测试项目", roots: [cwd], primaryRoot: cwd, position: 1, pinned: false }],
+          pinnedProjectIDs: [], selectedProjectID: "chrome-project",
+          threads: [thread], unreadThreadIDs: [], unreadThreadCount: 0,
+          threadGroups: [{ id: "project:chrome-project", title: "测试项目", projectID: "chrome-project", isProject: true, roots: [cwd], threads: [thread] }],
+          selectedThreadID: thread.id, selectedThread: thread,
+          conversationSummary: { preview: "检查原生标题栏", cwd, modelProvider: "openai" },
+          messages: [], transcript: [], mentionFiles: [], runtimes: [],
+          threadSearch: { results: [], isSearching: false, error: "" }, archivedThreads: [], hooks: [],
+          externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+          git: { path: "", output: "", isRefreshing: false, error: "" },
+          dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+        };
+
+        window.__nativeUpdateState(state);
+        await wait(60);
+
+        const header = document.querySelector(".conversation-header");
+        const headerStyle = getComputedStyle(header);
+        const title = document.querySelector(".conversation-title");
+        const titleStyle = getComputedStyle(title);
+        const sidebar = document.querySelector("#sidebar");
+        const sidebarStyle = getComputedStyle(sidebar);
+        const rightPanel = document.querySelector(".right-panel");
+        const rightPanelStyle = getComputedStyle(rightPanel);
+        const bodyStyle = getComputedStyle(document.body);
+        const sidebarTopStyle = getComputedStyle(document.querySelector("#sidebar-top"));
+        const sidebarToggle = document.querySelector('#sidebar-top [data-action="toggleSidebar"]');
+        const selectedRow = document.querySelector('.thread-row[data-thread-id="chrome-thread"]');
+        const selectedStyle = getComputedStyle(selectedRow);
+
+        checks.pathSubtitleRemoved = document.querySelector(".conversation-path-row") === null && document.querySelector(".conversation-path") === null;
+        checks.statusPillRemoved = document.querySelector(".conversation-header .status-pill") === null;
+        checks.headerCompactTitlebarHeight = headerStyle.height === "32px" && headerStyle.minHeight === "32px";
+        checks.headerNoBottomBorder = headerStyle.borderBottomWidth === "0px";
+        checks.titleNativeScale = titleStyle.fontSize === "15px" && titleStyle.lineHeight === "20px" && titleStyle.fontWeight === "500";
+        checks.renderModeActionsPreserved = [...document.querySelectorAll(".render-mode-toggle button")].map((b) => b.textContent.trim()).join("|") === "产物式可视化|终端渲染";
+        checks.headerRightActionsPreserved = Boolean(document.querySelector('[data-action="toggleSummaryPanel"]')) && Boolean(document.querySelector('.conversation-header [data-action="openThreadMenu"]'));
+        checks.sidebarTopActionsPresent = Boolean(sidebarToggle) && Boolean(document.querySelector('#sidebar-top [data-action="openSearch"]'));
+        checks.noFullsizeTitlebarToggle = document.querySelector("#titlebar-sidebar-toggle") === null;
+        checks.sidebarTopStandardPadding = sidebarTopStyle.paddingTop === "16px";
+
+        checks.nativeMainSurface = bodyStyle.backgroundColor === "rgb(24, 24, 24)";
+        checks.nativeSidebarSurface = sidebarStyle.backgroundColor === "rgb(32, 32, 32)";
+        checks.nativeRightPanelSurface = rightPanelStyle.backgroundColor === "rgb(32, 32, 32)";
+        checks.nativeSidebarBorder = sidebarStyle.borderRightWidth === "1px" && sidebarStyle.borderRightColor === "rgb(43, 43, 43)";
+        checks.nativeRightPanelBorder = rightPanelStyle.borderLeftWidth === "1px" && rightPanelStyle.borderLeftColor === "rgb(43, 43, 43)";
+        checks.nativeSelectedLayer = selectedStyle.backgroundColor === "rgb(49, 49, 49)" && selectedStyle.borderRadius === "10px";
+        const rowRect = selectedRow.getBoundingClientRect();
+        const sidebarRect = sidebar.getBoundingClientRect();
+        diagnostics.rowLeftInset = Math.round(rowRect.left - sidebarRect.left);
+        checks.selectedLayerInset = Math.abs((rowRect.left - sidebarRect.left) - 8) <= 1;
+        if (!visualMode) {
+          sidebarToggle.click();
+          await wait(30);
+          checks.sidebarToggleCollapsesSidebar = document.querySelector("#app").classList.contains("sidebar-collapsed");
+          checks.collapsedHeaderUsesStandardPadding = getComputedStyle(header).paddingLeft === "12px";
+          checks.sidebarReopenVisibleWhenCollapsed = getComputedStyle(document.querySelector("#sidebar-reopen")).display !== "none";
+        }
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error?.stack || error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

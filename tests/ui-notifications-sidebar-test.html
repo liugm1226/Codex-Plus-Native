@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Notifications &amp; Sidebar Resize Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin="220" aria-valuemax="420" aria-valuenow="260" tabindex="0"></div>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        localStorage.clear();
+        const sent = [];
+        window.webkit = {
+          messageHandlers: {
+            nativeBridge: {
+              postMessage(message) { sent.push(message); },
+            },
+          },
+        };
+        const now = Math.floor(Date.now() / 1000);
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const makeThread = (id, title, hasUnreadTurn) => ({
+          id,
+          title,
+          preview: title,
+          cwd,
+          projectId: "project-a",
+          createdAt: now - 120,
+          updatedAt: now - 30,
+          shortId: id.slice(0, 8),
+          hasUnreadTurn,
+        });
+        const makeState = ({ unread = ["unread-thread"] } = {}) => {
+          const readThread = makeThread("read-thread", "20261220-已读会话", false);
+          const unreadThread = makeThread("unread-thread", "20261220-未读会话", unread.includes("unread-thread"));
+          const recentThread = makeThread("recent-thread", "20261220-最近会话", unread.includes("recent-thread"));
+          return {
+            auth: {
+              isAuthenticated: true,
+              email: "preview@example.com",
+              name: "测试用户",
+              statusText: "已登录 ChatGPT",
+              isSigningIn: false,
+              isAddingAccount: false,
+              isSwitchingAccount: false,
+              hasChatGPTPlanUsage: true,
+              planType: "plus",
+              avatarUrl: "",
+              avatarColorKey: "blue",
+              accounts: [],
+            },
+            connection: {
+              isConnecting: false,
+              isRefreshing: false,
+              isRefreshingModels: false,
+              isLoadingThread: false,
+              isBusy: false,
+              isActiveThreadReady: true,
+              selectedThreadStateLabel: "本地会话已就绪",
+              codexHome: "/tmp/codex-home",
+              codexBinary: "codex",
+              projectDatabasePath: "/tmp/state.sqlite",
+              preferredModelDisplayName: "GPT-6.3 Astra",
+              selectedModelDisplayName: "GPT-6.3 Astra",
+              selectedReasoningEffort: "medium",
+              selectedServiceTier: "",
+              usesDefaultModel: true,
+              defaultWorkingDirectory: cwd,
+              preventSleepWhileRunning: false,
+              taskCompletionNotificationsEnabled: true,
+              usesNativeChatGPTAuth: true,
+              nativeAuthStatus: "可用",
+            },
+            projects: [{ id: "project-a", name: "测试项目", roots: [cwd], primaryRoot: cwd, position: 1, pinned: false }],
+            pinnedProjectIDs: [],
+            selectedProjectID: "project-a",
+            threads: [readThread, unreadThread, recentThread],
+            unreadThreadIDs: unread,
+            unreadThreadCount: unread.length,
+            threadGroups: [{ id: "project:project-a", title: "测试项目", projectID: "project-a", isProject: true, roots: [cwd], threads: [readThread, unreadThread] }],
+            selectedThreadID: readThread.id,
+            selectedThread: readThread,
+            conversationSummary: {},
+            messages: [],
+            transcript: [],
+            runtimes: [],
+            mentionFiles: [],
+            threadSearch: { results: [], isSearching: false, error: "" },
+            archivedThreads: [],
+            hooks: [],
+            externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+            git: { path: "", output: "", isRefreshing: false, error: "" },
+            dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+            capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+          };
+        };
+
+        window.__nativeUpdateState(makeState());
+        await wait(30);
+        const unreadWrap = document.querySelector('.thread-row[data-thread-id="unread-thread"]')?.closest(".thread-row-wrap");
+        const unreadIndicator = unreadWrap?.querySelector(".thread-status-indicator.unread");
+        checks.unreadRowIndicator = Boolean(unreadIndicator);
+        checks.unreadIndicatorTitle = unreadIndicator?.getAttribute("title") === "已完成未读" && unreadIndicator?.getAttribute("aria-label") === "已完成未读";
+        checks.unreadRowClass = document.querySelector('.thread-row[data-thread-id="unread-thread"]')?.classList.contains("unread") === true;
+        checks.readRowHasNoIndicator = document.querySelector('.thread-row[data-thread-id="read-thread"]')?.closest(".thread-row-wrap")?.querySelector(".thread-status-indicator") === null;
+        checks.noLegacyLeftBadge = !document.querySelector(".thread-unread-badge") && !document.querySelector(".thread-running-dot");
+
+        document.querySelector('.thread-row[data-thread-id="unread-thread"] ~ .thread-more-btn')?.click();
+        await wait(10);
+        checks.unreadMenuShowsMarkRead = document.querySelector('.thread-action-popover [data-action="markThreadRead"]')?.textContent.includes("标记为已读") === true;
+        document.querySelector('.thread-action-popover [data-action="markThreadRead"]')?.click();
+        checks.markReadBridge = sent.some((message) => message.action === "markThreadRead" && message.payload?.threadId === "unread-thread");
+
+        document.querySelector('.thread-row[data-thread-id="read-thread"] ~ .thread-more-btn')?.click();
+        await wait(10);
+        checks.readMenuShowsMarkUnread = document.querySelector('.thread-action-popover [data-action="markThreadUnread"]')?.textContent.includes("标记为未读") === true;
+        document.querySelector('.thread-action-popover [data-action="markThreadUnread"]')?.click();
+        checks.markUnreadBridge = sent.some((message) => message.action === "markThreadUnread" && message.payload?.threadId === "read-thread");
+
+        document.querySelector('[data-action="openRecentMenu"]')?.click();
+        await wait(10);
+        const clearAllButton = document.querySelector('.recent-action-popover [data-action="clearAllUnreads"]');
+        checks.recentMenuClearAllEnabled = Boolean(clearAllButton) && !clearAllButton.disabled && clearAllButton.textContent.includes("全部标为已读");
+        checks.recentMenuUnreadCount = clearAllButton?.querySelector(".popover-count")?.textContent.trim() === "1";
+        clearAllButton?.click();
+        checks.clearAllBridge = sent.some((message) => message.action === "clearAllUnreads");
+
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "u", metaKey: true, shiftKey: true, bubbles: true }));
+        checks.shortcutMarkUnread = sent.some((message) => message.action === "markThreadUnread" && message.payload?.threadId === "read-thread");
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", shiftKey: true, bubbles: true }));
+        checks.shortcutClearAll = sent.filter((message) => message.action === "clearAllUnreads").length >= 2;
+
+        const resizer = document.querySelector("#sidebar-resizer");
+        const sidebar = document.querySelector("#sidebar");
+        const widthBefore = Math.round(sidebar.getBoundingClientRect().width);
+        diagnostics.sidebarWidthBefore = widthBefore;
+        const pointerDown = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, clientX: widthBefore, pointerId: 7 });
+        resizer.dispatchEvent(pointerDown);
+        const dragDelta = 90;
+        document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, clientX: widthBefore + dragDelta, pointerId: 7 }));
+        await wait(10);
+        const widthAfter = Math.round(sidebar.getBoundingClientRect().width);
+        diagnostics.sidebarWidthAfter = widthAfter;
+        const expectedAfter = Math.max(220, Math.min(420, Math.max(220, window.innerWidth - 520), widthBefore + dragDelta));
+        checks.sidebarDragResizesLive = Math.abs(widthAfter - expectedAfter) <= 1 && widthAfter > widthBefore;
+        checks.sidebarDragActiveClass = document.body.classList.contains("resizing-sidebar");
+        document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: widthBefore + dragDelta, pointerId: 7 }));
+        checks.sidebarDragPersistsWidth = Number(localStorage.getItem("local.chatgpt.plus.sidebar-width-v1")) === widthAfter;
+        checks.sidebarDragClassCleared = !document.body.classList.contains("resizing-sidebar");
+
+        resizer.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+        await wait(10);
+        checks.sidebarDoubleClickReset = Math.round(sidebar.getBoundingClientRect().width) === 260 && Number(localStorage.getItem("local.chatgpt.plus.sidebar-width-v1")) === 260;
+
+        resizer.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        await wait(10);
+        checks.sidebarKeyboardResize = Math.round(sidebar.getBoundingClientRect().width) === 276 && resizer.getAttribute("aria-valuenow") === "276";
+
+        window.__nativeUpdateState(makeState({ unread: [] }));
+        await wait(30);
+        checks.clearedIndicator = document.querySelectorAll(".thread-status-indicator.unread").length === 0;
+        document.querySelector('[data-action="openRecentMenu"]')?.click();
+        await wait(10);
+        checks.clearAllDisabledWhenRead = document.querySelector('.recent-action-popover [data-action="clearAllUnreads"]')?.disabled === true;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

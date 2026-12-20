@@ -1,0 +1,27 @@
+# Local signing material and generated helper binaries
+signing/
+*.pem
+*.key
+*.p12
+*.cer
+*.mobileprovision
+Resources/ChatGPTKeychainHelper
+
+# Local builds, backups and bundled signing tools
+backups/
+dist/
+tools/rcodesign
+*.app/
+*.dmg
+*.zip
+
+# Credentials and local environment files
+.env
+.env.*
+*.secrets
+*.token
+
+# macOS / Xcode local state
+.DS_Store
+xcuserdata/
+*.xcuserstate

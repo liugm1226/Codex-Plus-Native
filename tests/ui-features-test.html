@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus UI Feature Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const cwd = "/tmp/chatgpt-plus/测试项目";
+        const now = Math.floor(Date.now() / 1000);
+        const thread = {
+          id: "feature-thread",
+          title: "20261220-功能回归",
+          preview: "检查项目输出文件与终端渲染",
+          cwd,
+          projectId: "feature-project",
+          createdAt: now - 300,
+          updatedAt: now - 20,
+          shortId: "feature-",
+        };
+        const makeState = (overrides = {}) => ({
+          auth: {
+            isAuthenticated: true,
+            email: "preview@example.com",
+            name: "测试用户",
+            statusText: "已登录 ChatGPT，套餐授权可用",
+            isSigningIn: false,
+            hasChatGPTPlanUsage: true,
+            planType: "plus",
+          },
+          connection: {
+            statusText: "已连接 ChatGPT Plus",
+            isConnecting: false,
+            isRefreshing: false,
+            isRefreshingModels: false,
+            isLoadingThread: false,
+            isBusy: false,
+            isActiveThreadReady: true,
+            selectedThreadStateLabel: "本地会话已就绪",
+            codexHome: "/tmp/codex-home",
+            defaultWorkingDirectory: cwd,
+            selectedModelDisplayName: "GPT-6.3 Astra",
+            selectedReasoningEffort: "medium",
+            selectedServiceTier: "",
+            usesNativeChatGPTAuth: true,
+            nativeAuthStatus: "可用",
+            preventSleepWhileRunning: false,
+            taskCompletionNotificationsEnabled: true,
+          },
+          permission: {
+            mode: "ask",
+            label: "请求批准",
+            description: "操作前请求批准",
+            modes: [
+              { id: "read-only", label: "只读", description: "只读" },
+              { id: "ask", label: "请求批准", description: "请求批准" },
+              { id: "full-access", label: "完全访问", description: "完全访问" },
+            ],
+          },
+          rateLimit: {
+            available: true,
+            remainingPercent: 94,
+            usedPercent: 6,
+            planType: "plus",
+            primary: { usedPercent: 39, remainingPercent: 61, windowDurationMins: 300, resetsAt: now + 7200 },
+            secondary: { usedPercent: 6, remainingPercent: 94, windowDurationMins: 10080, resetsAt: now + 500000 },
+            creditsBalance: "0",
+            resetCreditsAvailableCount: 0,
+          },
+          models: [
+            {
+              slug: "gpt-6.3-astra",
+              displayName: "GPT-6.3 Astra",
+              supportedReasoningEfforts: ["low", "medium", "high"],
+              serviceTiers: [],
+            },
+          ],
+          selectedModelSlug: "gpt-6.3-astra",
+          projects: [
+            {
+              id: "feature-project",
+              name: "测试项目",
+              roots: [cwd],
+              primaryRoot: cwd,
+              position: 1,
+            },
+          ],
+          selectedProjectID: "feature-project",
+          threads: [thread],
+          threadGroups: [
+            {
+              id: "project:feature-project",
+              title: "测试项目",
+              projectID: "feature-project",
+              isProject: true,
+              roots: [cwd],
+              threads: [thread],
+            },
+          ],
+          selectedThreadID: thread.id,
+          selectedThread: thread,
+          conversationSummary: {
+            preview: "检查项目输出文件与终端渲染",
+            cwd,
+            modelProvider: "openai",
+            gitInfo: { branch: "main" },
+          },
+          messages: [
+            { id: "u1", role: "user", text: "请展示产物文件和终端输出", isStreaming: false },
+            {
+              id: "a1",
+              role: "assistant",
+              text: "已完成。\n\n![预览图片](/STRADA.png)\n\n[打开站点](/STRADA.html)\n\n[下载报告](/report.xlsx)",
+              isStreaming: false,
+            },
+          ],
+          transcript: [
+            { id: "u1", type: "userMessage", content: [{ type: "text", text: "请展示产物文件和终端输出" }] },
+            {
+              id: "cmd1",
+              type: "commandExecution",
+              command: "python build.py",
+              aggregatedOutput: "built STRADA.html",
+              status: "completed",
+              exitCode: 0,
+              durationMs: 1200,
+            },
+            {
+              id: "file1",
+              type: "fileChange",
+              changes: [
+                { path: "STRADA.html", kind: "add" },
+                { path: "STRADA.png", kind: "add" },
+                { path: "report.xlsx", kind: "add" },
+              ],
+              status: "completed",
+            },
+            {
+              id: "a1",
+              type: "agentMessage",
+              text: "已完成。\n\n![预览图片](/STRADA.png)\n\n[打开站点](/STRADA.html)",
+              status: "completed",
+            },
+          ],
+          mentionFiles: [
+            {
+              path: "src/Main.java",
+              absolutePath: `${cwd}/src/Main.java`,
+              root: cwd,
+              fileName: "Main.java",
+              matchType: "file",
+            },
+          ],
+          isSearchingMentionFiles: false,
+          runtimes: [
+            {
+              threadId: thread.id,
+              isRunning: false,
+              activeTurnId: null,
+              statusText: "执行完成",
+              planSteps: [{ id: "p1", step: "生成产物", status: "completed" }],
+              taskNodes: [
+                { id: "n1", kind: "command", title: "构建项目", detail: "built STRADA.html", status: "completed", exitCode: 0, durationMs: 1200 },
+              ],
+              tokenUsage: { totalTokens: 1200, outputTokens: 200, contextTokens: 1200, modelContextWindow: 100000, remainingPercent: 98 },
+              isCompacting: false,
+              queueCount: 0,
+              queuedMessages: [],
+              lastError: "",
+            },
+          ],
+          capabilities: {
+            skills: [{ id: "skill-1", name: "frontend-design", description: "设计 Skills", enabled: true }],
+            plugins: [],
+            mcpServers: [],
+            apps: [{ id: "app-1", name: "GitHub", description: "连接器", accessible: true, enabled: true }],
+            isPresented: false,
+          },
+          ...overrides,
+        });
+
+        window.__nativeUpdateState(makeState());
+        await wait(40);
+        const visual = new URLSearchParams(location.search).get("visual") || "";
+        if (visual) {
+          document.getElementById("result").style.display = "none";
+          if (visual === "fullaccess") {
+            document.querySelector('[data-action="openPermissionMenu"]')?.click();
+            document.querySelector('[data-action="selectPermission"][data-mode="full-access"]')?.click();
+          } else if (visual === "mention") {
+            const input = document.querySelector("#composer-input");
+            input.value = "@Ma";
+            input.setSelectionRange(3, 3);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          } else if (visual === "terminal") {
+            document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
+          } else if (visual === "preview") {
+            window.__nativePreviewOpened({
+              ok: true,
+              path: `${cwd}/README.md`,
+              root: cwd,
+              title: "README.md",
+              kind: "markdown",
+              content: "# 项目预览\n\n- 右侧文件预览\n- Markdown 内容\n\n![本地图片](/STRADA.png)",
+              extension: "md",
+              fileSize: 100,
+            });
+          }
+          return;
+        }
+        checks.defaultArtifact = document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true;
+        checks.hasPreviewOutputs = document.querySelectorAll(".summary-output-row").length >= 3;
+        checks.deduplicatedOutputs = document.querySelectorAll(".summary-output-row").length === 3;
+        checks.localImagesRendered = document.querySelectorAll(".md-local-image").length >= 1;
+        checks.localLinksRendered = document.querySelectorAll(".md-local-link").length >= 1;
+        checks.localLinkResolvedAbsolute = document.querySelector(".md-local-link")?.dataset.path === `${cwd}/STRADA.html`;
+        checks.conversationComposerHidesEnvironmentPicker = document.querySelector(".env-project-btn") === null && document.querySelector(".environment-bar") === null;
+
+        document.querySelector('[data-action="setRenderMode"][data-mode="terminal"]')?.click();
+        checks.terminalMode = document.querySelector(".messages-inner")?.classList.contains("terminal-mode") === true;
+        checks.terminalBlocks = document.querySelectorAll(".codex-cli-entry, .codex-cli-user, .codex-cli-message").length >= 3;
+        document.querySelector('[data-action="setRenderMode"][data-mode="artifact"]')?.click();
+        checks.artifactRestored = document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true;
+
+        document.querySelector('.right-panel [data-action="toggleTaskNode"]')?.click();
+        checks.taskNodeExpanded = document.querySelectorAll(".task-node-detail").length === 1;
+        document.querySelector('.right-panel [data-action="toggleTaskNode"]')?.click();
+        checks.taskNodeCollapsed = document.querySelectorAll(".task-node-detail").length === 0;
+        document.querySelector('[data-action="toggleTaskSection"]')?.click();
+        checks.taskSectionCollapsed = document.querySelectorAll(".task-timeline").length === 0;
+        document.querySelector('[data-action="toggleTaskSection"]')?.click();
+
+        document.querySelector('[data-action="toggleSummaryPanel"]')?.click();
+        checks.summaryCollapsed = document.querySelectorAll(".summary-panel-reopen").length === 1;
+        document.querySelector(".summary-panel-reopen")?.click();
+        checks.summaryExpanded = document.querySelectorAll(".right-panel").length === 1;
+
+        document.querySelector('[data-action="openPermissionMenu"]')?.click();
+        document.querySelector('[data-action="selectPermission"][data-mode="full-access"]')?.click();
+        checks.fullAccessModal = Boolean(document.querySelector(".full-access-modal"));
+        checks.fullAccessConfirmCopy = document.querySelector(".full-access-modal")?.textContent.includes("终端命令") === true;
+        document.querySelector('[data-action="cancelFullAccessConfirm"]')?.click();
+        checks.fullAccessCancelled = !document.querySelector(".full-access-modal") && document.querySelector('[data-action="openPermissionMenu"]')?.textContent.includes("请求批准");
+
+        const input = document.querySelector("#composer-input");
+        input.value = "@Ma";
+        input.setSelectionRange(3, 3);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.mentionMenu = Boolean(document.querySelector(".mention-menu"));
+        checks.mentionFile = document.querySelector(".mention-menu")?.textContent.includes("Main.java") === true;
+        document.querySelector(".mention-item")?.click();
+        checks.mentionInserted = document.querySelector("#composer-input")?.value.includes("@src/Main.java") === true;
+
+        input.value = "/";
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        checks.slashDynamic = Boolean(document.querySelector(".slash-menu")) && document.querySelector(".slash-menu").textContent.includes("/compact");
+        window.__nativeUpdateState(makeState({ connection: { ...makeState().connection, isBusy: true } }));
+        checks.slashBusyFiltered = !document.querySelector(".slash-menu")?.textContent.includes("/compact");
+
+        if (visual !== "fullaccess") {
+          document.querySelector('[data-action="openMore"]')?.click();
+          document.querySelector('[data-action="setSettingsPage"][data-page="personalization"]')?.click();
+          await wait(280);
+          const textarea = document.querySelector("#global-instructions-input");
+          const content = document.querySelector(".settings-content-scroll");
+          diagnostics.personalizationTextareaWidth = textarea ? Math.round(textarea.getBoundingClientRect().width) : 0;
+          diagnostics.personalizationContentWidth = content ? Math.round(content.getBoundingClientRect().width) : 0;
+          checks.personalizationWide = Boolean(textarea && content) && textarea.getBoundingClientRect().width >= content.getBoundingClientRect().width * 0.9;
+          checks.personalizationTall = Boolean(textarea) && textarea.getBoundingClientRect().height >= 300;
+          document.querySelector('[data-action="closeLocalModal"]')?.click();
+        }
+
+        window.__nativeUpdateState(makeState());
+        await wait(20);
+        document.querySelector(".md-local-link")?.click();
+        checks.previewLoading = document.querySelector(".right-panel.preview-open") !== null;
+        window.__nativePreviewOpened({
+          ok: true,
+          path: `${cwd}/README.md`,
+          root: cwd,
+          title: "README.md",
+          kind: "markdown",
+          content: "# 预览标题\n\n正文内容",
+          extension: "md",
+          fileSize: 100,
+        });
+        checks.previewMarkdown = Boolean(document.querySelector(".preview-markdown")) && document.querySelector(".preview-markdown").textContent.includes("预览标题");
+        window.__nativePreviewOpened({
+          ok: true,
+          path: `${cwd}/report.xlsx`,
+          root: cwd,
+          title: "report.xlsx",
+          kind: "spreadsheet",
+          html: "<table><tr><td>42</td></tr></table>",
+          extension: "xlsx",
+          fileSize: 2048,
+        });
+        await wait(120);
+        checks.previewSpreadsheetFrame = Boolean(document.querySelector("#preview-document-frame"));
+        checks.previewSpreadsheetHtml = String(document.querySelector("#preview-document-frame")?.srcdoc || "").slice(0, 120);
+        checks.previewSpreadsheet = document.querySelector("#preview-document-frame")?.srcdoc.includes("42") === true;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error), checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>
