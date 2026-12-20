@@ -4,6 +4,7 @@ import WebKit
 
 enum ChatGPTRoute: String {
     case openDot
+    case webDotSetup
     case openLibrary
     case webScheduled
     case webPlugins
@@ -21,6 +22,7 @@ enum ChatGPTRoute: String {
     var url: URL {
         switch self {
         case .openDot: return URL(string: "https://chatgpt.com/dots/home")!
+        case .webDotSetup: return URL(string: "https://chatgpt.com/dots/new")!
         case .openLibrary: return URL(string: "https://chatgpt.com/library")!
         case .webScheduled: return URL(string: "https://chatgpt.com/scheduled")!
         case .webPlugins: return URL(string: "https://chatgpt.com/plugins")!
@@ -40,6 +42,7 @@ enum ChatGPTRoute: String {
     var title: String {
         switch self {
         case .openDot: return "Dot"
+        case .webDotSetup: return "开通 Dot"
         case .openLibrary: return "资料空间"
         case .webScheduled: return "定时任务"
         case .webPlugins: return "插件"

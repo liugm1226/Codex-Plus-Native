@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Web Auth Retry Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-top"></div>
+        <nav id="primary-nav"></nav>
+        <div id="sidebar-scroll"></div>
+        <div id="sidebar-footer"></div>
+      </aside>
+      <main id="main">
+        <button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button>
+        <div id="banners"></div>
+        <div id="main-content"></div>
+      </main>
+    </div>
+    <div id="voice-root"></div>
+    <div id="modal-root"></div>
+    <div id="popover-root"></div>
+    <div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const sent = [];
+        window.webkit = {
+          messageHandlers: {
+            nativeBridge: {
+              postMessage(message) { sent.push(message); },
+            },
+          },
+        };
+        const baseState = {
+          auth: {
+            isAuthenticated: true, email: "preview@example.com", name: "测试用户",
+            statusText: "已登录 ChatGPT", isSigningIn: false, isAddingAccount: false,
+            isSwitchingAccount: false, hasChatGPTPlanUsage: true, planType: "plus",
+            avatarUrl: "", avatarColorKey: "blue", accounts: [],
+          },
+          connection: {
+            isConnecting: false, isRefreshing: false, isRefreshingModels: false,
+            isLoadingThread: false, isBusy: false, isActiveThreadReady: true,
+            selectedThreadStateLabel: "就绪", codexHome: "/tmp/codex-home",
+            selectedModelDisplayName: "GPT-6.3 Astra", selectedReasoningEffort: "high",
+            defaultWorkingDirectory: "/tmp/chatgpt-plus", preventSleepWhileRunning: false,
+            taskCompletionNotificationsEnabled: true, usesNativeChatGPTAuth: true,
+          },
+          projects: [], pinnedProjectIDs: [], selectedProjectID: null,
+          threads: [], unreadThreadIDs: [], unreadThreadCount: 0, threadGroups: [],
+          selectedThreadID: null, selectedThread: null, conversationSummary: {}, messages: [], transcript: [],
+          mentionFiles: [], runtimes: [], threadSearch: { results: [], isSearching: false, error: "" },
+          archivedThreads: [], hooks: [],
+          externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+          git: { path: "", output: "", isRefreshing: false, error: "" },
+          dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false, needsSetup: false },
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+        };
+
+        window.__nativeUpdateState(baseState);
+        await wait(40);
+
+        // Library: first request fails because the app-private web session is absent.
+        document.querySelector('[data-action="openLibrary"]')?.click();
+        await wait(40);
+        const firstFetch = sent.filter((m) => m.action === "nativeWebFetch").at(-1);
+        checks.libraryRequestsNativeWebRoute = firstFetch?.payload?.path?.startsWith("/backend-api/files/library/recents") === true;
+        window.__nativeWebFetchResult({
+          requestId: firstFetch.payload.requestId,
+          ok: false,
+          error: "需要先连接本客户端自己的 ChatGPT 网页会话（HTTP 401）",
+        });
+        await wait(50);
+        checks.libraryShowsRecoverableError = document.querySelector(".native-route-error-copy")?.textContent.includes("ChatGPT 网页会话") === true;
+        checks.libraryOffersWebLogin = Boolean(document.querySelector('[data-action="openChatGPTWebSession"]'));
+
+        document.querySelector('[data-action="openChatGPTWebSession"]')?.click();
+        await wait(20);
+        checks.webLoginRouteRequested = sent.some((m) => m.action === "openNativeRoute" && m.payload?.page === "webLogin");
+
+        // Successful webpage authentication must resume the original Library entry and retry automatically.
+        window.__nativeWebAuthenticated();
+        window.__nativeRouteClosed();
+        await wait(60);
+        const retryFetch = sent.filter((m) => m.action === "nativeWebFetch").at(-1);
+        checks.libraryAutoRetriesAfterAuth = retryFetch && retryFetch.payload.requestId !== firstFetch.payload.requestId;
+        window.__nativeWebFetchResult({
+          requestId: retryFetch.payload.requestId,
+          ok: true,
+          body: { items: [{ id: "file-1", name: "示例资料.pdf", kind: "file" }] },
+        });
+        await wait(70);
+        checks.libraryRecoversContent = document.querySelector("#main-content")?.textContent.includes("示例资料.pdf") === true;
+        checks.libraryErrorCleared = document.querySelector(".native-route-error") === null;
+
+        // Dot: an authentication error resumes the Dot route and sends a fresh openDot request.
+        window.__nativeUpdateState({ ...baseState, dot: { ...baseState.dot, error: "需要先连接本客户端自己的 ChatGPT 网页会话（HTTP 401）" } });
+        await wait(40);
+        const dotCountBefore = sent.filter((m) => m.action === "openDot").length;
+        document.querySelector('[data-action="openDot"]')?.click();
+        await wait(40);
+        checks.dotErrorOffersWebLogin = document.querySelector(".native-route-error [data-action='openChatGPTWebSession']") !== null;
+        document.querySelector(".native-route-error [data-action='openChatGPTWebSession']")?.click();
+        await wait(20);
+        window.__nativeWebAuthenticated();
+        window.__nativeRouteClosed();
+        await wait(60);
+        const dotCountAfter = sent.filter((m) => m.action === "openDot").length;
+        checks.dotAutoRetriesAfterAuth = dotCountAfter > dotCountBefore;
+        checks.dotRouteRestored = Boolean(document.querySelector(".dot-native-page")) || document.querySelector("#main-content")?.textContent.includes("Dot");
+
+        // Dot not provisioned: show a neutral onboarding notice, keep the composer disabled,
+        // and offer the official ChatGPT web setup route instead of an auth error.
+        window.__nativeUpdateState({ ...baseState, dot: { ...baseState.dot, needsSetup: true, isLoading: false, isLoaded: false } });
+        await wait(50);
+        checks.dotSetupNoticeShown = document.querySelector(".native-route-notice-title")?.textContent.includes("尚未创建 Dot") === true;
+        checks.dotSetupIsNotAuthError = document.querySelector(".dot-native-page .native-route-error") === null;
+        checks.dotComposerDisabledUntilProvisioned = document.querySelector("#dot-message-input")?.disabled === true && document.querySelector('[data-action="sendDotMessage"]')?.disabled === true;
+        document.querySelector(".native-route-notice [data-action='openDotWeb']")?.click();
+        await wait(20);
+        checks.dotWebSetupRouteRequested = sent.some((m) => m.action === "openNativeRoute" && m.payload?.page === "webDotSetup");
+        document.querySelector('[data-action="openLibrary"]')?.click();
+        await wait(30);
+        window.__nativeRouteClosed();
+        await wait(40);
+        checks.dotWebSetupSwitchKeepsLocalRoute = document.querySelector(".native-route-page")?.textContent.includes("资料空间") === true;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, sentActions: sent.map((m) => m.action) }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error?.stack || error) }, null, 2);
+      });
+    </script>
+  </body>
+</html>

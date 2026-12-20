@@ -8518,6 +8518,47 @@ body.resizing-right-panel {
   gap: 8px;
 }
 
+.native-route-notice {
+  max-width: 680px;
+  margin: 36px auto;
+  padding: 18px;
+  display: flex;
+  gap: 12px;
+  border: 1px solid #343434;
+  border-radius: 14px;
+  background: #181818;
+  color: #c8c8c8;
+}
+
+.native-route-notice > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #a8a8a8;
+}
+
+.native-route-notice-title {
+  color: #ececec;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.native-route-notice-copy {
+  margin-top: 4px;
+  color: #a9a9a9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.native-route-notice-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.dot-modal-card .native-route-notice {
+  margin: 16px auto;
+}
+
 .skeleton-route-icon {
   width: 34px;
   height: 34px;

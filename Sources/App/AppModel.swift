@@ -47,6 +47,7 @@ final class AppModel: ObservableObject {
     @Published var isLoadingDot = false
     @Published var isSendingDot = false
     @Published var isDotLoaded = false
+    @Published var dotNeedsSetup = false
     @Published var composerText = ""
     @Published var isConnecting = false
     @Published var isRefreshing = false
@@ -635,33 +636,54 @@ final class AppModel: ObservableObject {
     }
 
     func loadDot(silent: Bool = false) {
-        guard isAuthenticated, let connection = authManager.currentConnection(),
-              let accountID = connection.chatgptAccountId, !accountID.isEmpty else {
-            dotError = activeUsesNativeChatGPTAuth
-                ? "当前 ChatGPT 登录缺少账号标识，无法打开 Dot"
-                : "需要先完成 ChatGPT 套餐重新授权后才能连接 Dot"
+        // Dot is a ChatGPT web-session capability. Dynamic email-OAuth tokens
+        // intentionally omit chatgpt_account_id, so the presence of a ChatGPT
+        // login is sufficient here; DotClient uses the app-private web session.
+        guard isAuthenticated, authManager.currentConnection() != nil else {
+            dotError = "请先登录 ChatGPT 账号后再连接 Dot"
             dotMessages = []
             isDotLoaded = false
+            dotNeedsSetup = false
             return
         }
         if !silent { isLoadingDot = true }
         dotError = nil
-        dotClient.load(accessToken: connection.accessToken, accountID: accountID) { [weak self] result in
+        dotNeedsSetup = false
+        dotClient.load { [weak self] result in
             guard let self else { return }
             self.isLoadingDot = false
             switch result {
             case .failure(let error):
+                if error is DotNotProvisionedError {
+                    self.dotProfileName = ""
+                    self.dotRoomID = nil
+                    self.dotMessages = []
+                    self.dotError = nil
+                    self.isDotLoaded = false
+                    self.dotNeedsSetup = true
+                    self.closeDot()
+                    return
+                }
                 self.dotError = error.localizedDescription
                 self.isDotLoaded = false
+                self.dotNeedsSetup = false
             case .success(let snapshot):
                 self.dotProfileName = snapshot.profileName
                 self.dotRoomID = snapshot.roomID
                 self.dotMessages = snapshot.messages
                 self.isDotLoaded = true
                 self.dotError = nil
-                self.dotClient.markRead(roomID: snapshot.roomID, accessToken: connection.accessToken, accountID: accountID)
+                self.dotNeedsSetup = false
+                self.dotClient.markRead(roomID: snapshot.roomID)
                 self.scheduleDotPolling()
             }
+        }
+    }
+
+    func handleChatGPTWebAuthentication() {
+        refreshRateLimits()
+        if dotError != nil || dotNeedsSetup || isDotLoaded || isLoadingDot {
+            loadDot(silent: isDotLoaded)
         }
     }
 
@@ -681,17 +703,10 @@ final class AppModel: ObservableObject {
 
     func sendDotMessage(_ rawText: String) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let roomID = dotRoomID,
-              let connection = authManager.currentConnection(),
-              let accountID = connection.chatgptAccountId, !accountID.isEmpty else { return }
+        guard !text.isEmpty, let roomID = dotRoomID, authManager.currentConnection() != nil else { return }
         isSendingDot = true
         dotError = nil
-        dotClient.send(
-            text: text,
-            roomID: roomID,
-            accessToken: connection.accessToken,
-            accountID: accountID
-        ) { [weak self] result in
+        dotClient.send(text: text, roomID: roomID) { [weak self] result in
             guard let self else { return }
             self.isSendingDot = false
             switch result {
@@ -1298,6 +1313,7 @@ final class AppModel: ObservableObject {
         isLoadingDot = false
         isSendingDot = false
         isDotLoaded = false
+        dotNeedsSetup = false
         composerText = ""
         isConnecting = true
         isRefreshing = false
@@ -1383,6 +1399,7 @@ final class AppModel: ObservableObject {
         dotMessages = []
         dotError = nil
         isDotLoaded = false
+        dotNeedsSetup = false
         infoMessage = nil
         closeDot()
         resetVoiceSession()

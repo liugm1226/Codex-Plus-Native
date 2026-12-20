@@ -180,6 +180,7 @@
         isLoading: false,
         isSending: false,
         isLoaded: false,
+        needsSetup: false,
       },
       threadSearch: {
         results: [],
@@ -230,6 +231,8 @@
   let sidebarProjectCollapsed = false;
   let sidebarRecentCollapsed = false;
   let nativeRoute = null;
+  let pendingLocalRouteAfterWebLogin = null;
+  let nativeWebAuthSucceeded = false;
   let lastNativeRouteInset = "";
   let messageMenu = null;
   let diffModal = null;
@@ -778,10 +781,30 @@
     renderMain();
   }
 
+  window.__nativeWebAuthenticated = () => {
+    nativeWebAuthSucceeded = true;
+    const library = nativeRouteData.openLibrary;
+    library.loaded = false;
+    library.loading = false;
+    library.error = "";
+  };
+
   window.__nativeRouteClosed = () => {
-    if (!nativeRoute) return;
+    const previousRoute = nativeRoute;
+    // A close notification can arrive after the user already switched from a
+    // remote overlay route to a local native route. Do not clear that new route.
+    if (!previousRoute || localNativeRoutes.has(previousRoute)) return;
+    const shouldResumeLocalRoute = nativeWebAuthSucceeded && previousRoute === "webLogin";
+    const resumeRoute = shouldResumeLocalRoute ? pendingLocalRouteAfterWebLogin : null;
     nativeRoute = null;
+    nativeWebAuthSucceeded = false;
+    pendingLocalRouteAfterWebLogin = null;
     renderSidebar();
+    if (resumeRoute) {
+      openNativeRoute(resumeRoute);
+    } else if (previousRoute) {
+      renderMain();
+    }
   };
 
   function nativeWebFetch(path, method = "GET", body = null) {
@@ -2200,6 +2223,22 @@
     `;
   }
 
+  function renderDotSetupNotice() {
+    return `
+      <div class="native-route-notice">
+        ${icons.dot}
+        <div>
+          <div class="native-route-notice-title">尚未创建 Dot</div>
+          <div class="native-route-notice-copy">当前 ChatGPT 账号已登录，但 Dot 列表为空。请先在 ChatGPT 网页版完成 Dot 开通，再回到这里点击刷新。</div>
+          <div class="native-route-notice-actions">
+            <button class="ghost-btn" data-action="refreshDot">刷新</button>
+            <button class="ghost-btn" data-action="openDotWeb">在 ChatGPT 网页版开通</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderNativeRouteSkeleton(rows = 6) {
     return `<div class="native-route-list native-route-skeleton" aria-label="正在加载">
       ${Array.from({ length: rows }, (_, index) => `
@@ -2249,17 +2288,17 @@
           </div>
         </header>
         <div class="native-dot-scroll">
-          ${dot.error ? renderNativeRouteError(dot.error, "openDot") : ""}
+          ${dot.needsSetup ? renderDotSetupNotice() : (dot.error ? renderNativeRouteError(dot.error, "openDot") : "")}
           ${dot.isLoading && !messages.length ? renderDotSkeleton() : ""}
           ${messages.length ? `<div class="dot-message-list native-dot-messages">${messages.map((message) => `
             <div class="dot-message ${message.isOwn ? "own" : ""}">
               <div class="dot-message-author">${esc(message.author || "Dot")}</div>
               <div class="dot-message-bubble">${esc(message.text || "")}</div>
-            </div>`).join("")}</div>` : (!dot.isLoading && !dot.error ? '<div class="native-route-empty">还没有 Dot 消息</div>' : "")}
+            </div>`).join("")}</div>` : (!dot.isLoading && !dot.error && !dot.needsSetup ? '<div class="native-route-empty">还没有 Dot 消息</div>' : "")}
         </div>
         <div class="native-dot-composer dot-composer">
-          <textarea id="dot-message-input" class="dot-input" placeholder="给 Dot 发消息…" ${dot.isSending ? "disabled" : ""}>${esc(dotDraft)}</textarea>
-          <button class="send-btn" data-action="sendDotMessage" ${dot.isSending ? "disabled" : ""}>${icons.send}</button>
+          <textarea id="dot-message-input" class="dot-input" placeholder="${dot.needsSetup ? "请先在 ChatGPT 网页版创建 Dot…" : "给 Dot 发消息…"}" ${dot.isSending || !dot.isLoaded ? "disabled" : ""}>${esc(dotDraft)}</textarea>
+          <button class="send-btn" data-action="sendDotMessage" ${dot.isSending || !dot.isLoaded ? "disabled" : ""}>${icons.send}</button>
         </div>
       </section>
     `;
@@ -5464,12 +5503,12 @@
               <button class="icon-btn" data-action="closeLocalModal" title="关闭">${icons.x}</button>
             </div>
             <div class="modal-body dot-body">
-              ${dot.error ? `
+              ${dot.needsSetup ? renderDotSetupNotice() : (dot.error ? `
                 <div class="task-panel-error">
                   ${esc(dot.error)}
                   ${!state.connection.usesNativeChatGPTAuth ? '<div style="margin-top:8px"><button class="primary-btn" data-action="reauthorize">重新授权 ChatGPT 套餐</button></div>' : ""}
                 </div>
-              ` : ""}
+              ` : "")}
               ${dot.isLoading && !messages.length ? renderDotSkeleton() : ""}
               ${messages.length ? `
                 <div class="dot-message-list">
@@ -5480,11 +5519,11 @@
                     </div>
                   `).join("")}
                 </div>
-              ` : (!dot.isLoading && !dot.error ? '<div class="settings-empty">还没有 Dot 消息</div>' : "")}
+              ` : (!dot.isLoading && !dot.error && !dot.needsSetup ? '<div class="settings-empty">还没有 Dot 消息</div>' : "")}
             </div>
             <div class="dot-composer">
-              <textarea id="dot-message-input" class="dot-input" placeholder="给 Dot 发消息…" ${dot.isSending ? "disabled" : ""}></textarea>
-              <button class="send-btn" data-action="sendDotMessage" ${dot.isSending ? "disabled" : ""}>${icons.send}</button>
+              <textarea id="dot-message-input" class="dot-input" placeholder="${dot.needsSetup ? "请先在 ChatGPT 网页版创建 Dot…" : "给 Dot 发消息…"}" ${dot.isSending || !dot.isLoaded ? "disabled" : ""}></textarea>
+              <button class="send-btn" data-action="sendDotMessage" ${dot.isSending || !dot.isLoaded ? "disabled" : ""}>${icons.send}</button>
             </div>
           </div>
         </div>
@@ -6204,8 +6243,8 @@
       renderSidebar();
     }
     const nativeRouteActions = new Set([
-      "openDot", "openLibrary", "webScheduled", "webPlugins", "toggleSidebar",
-      "refreshDot", "sendDotMessage", "refreshNativeRoute", "toggleNativeScheduledForm",
+      "openDot", "openLibrary", "openChatGPTWebSession", "webScheduled", "webPlugins", "toggleSidebar",
+      "refreshDot", "openDotWeb", "sendDotMessage", "refreshNativeRoute", "toggleNativeScheduledForm",
       "toggleScheduledTask", "deleteScheduledTask", "installWebPlugin", "uninstallWebPlugin",
     ]);
     if (nativeRoute && !nativeRouteActions.has(action)) {
@@ -6981,9 +7020,17 @@
           .catch((error) => { toast(localRouteErrorMessage(error), "error"); target.disabled = false; });
         break;
       }
-      case "openChatGPTWebSession":
+      case "openChatGPTWebSession": {
+        const resumeRoute = nativeRoute && localNativeRoutes.has(nativeRoute) ? nativeRoute : null;
+        pendingLocalRouteAfterWebLogin = resumeRoute;
+        nativeWebAuthSucceeded = false;
         openNativeRoute("webLogin");
         break;
+      }
+      case "openDotWeb": {
+        openNativeRoute("webDotSetup");
+        break;
+      }
       case "openUsageSettings":
         openNativeRoute("usageSettings");
         break;

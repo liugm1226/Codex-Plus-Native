@@ -896,6 +896,11 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
         webView.evaluateJavaScript("window.__nativeRouteClosed && window.__nativeRouteClosed();", completionHandler: nil)
     }
 
+    func notifyChatGPTWebAuthenticated() {
+        guard loaded, let webView else { return }
+        webView.evaluateJavaScript("window.__nativeWebAuthenticated && window.__nativeWebAuthenticated();", completionHandler: nil)
+    }
+
     private func toastInfo(_ message: String) {
         guard loaded, let webView else { return }
         let object = ["message": message]
@@ -1282,6 +1287,7 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
                 "isLoading": model.isLoadingDot,
                 "isSending": model.isSendingDot,
                 "isLoaded": model.isDotLoaded,
+                "needsSetup": model.dotNeedsSetup,
             ],
             "errorMessage": model.errorMessage ?? "",
             "infoMessage": model.infoMessage ?? "",
@@ -1337,8 +1343,9 @@ final class WebUIController: NSViewController {
             previewSchemeHandler: previewSchemeHandler
         )
         self.bridge = bridge
-        let overlay = ChatGPTRouteOverlay(hostView: webView) { [weak model] in
-            model?.refreshRateLimits()
+        let overlay = ChatGPTRouteOverlay(hostView: webView) { [weak model, weak bridge] in
+            model?.handleChatGPTWebAuthentication()
+            bridge?.notifyChatGPTWebAuthenticated()
         }
         self.routeOverlay = overlay
         bridge.onOpenNativeRoute = { [weak self] route in
