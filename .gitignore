@@ -1,27 +1,69 @@
-# Local signing material and generated helper binaries
+# ---------------------------------------------------------------------------
+# Local signing material and credentials
+# Never commit private keys, certificates with secrets, API tokens or env files
+# ---------------------------------------------------------------------------
 signing/
 *.pem
 *.key
 *.p12
+*.pfx
 *.cer
+*.crt
 *.mobileprovision
-Resources/ChatGPTKeychainHelper
+*.provisionprofile
+.env
+.env.*
+*.secret
+*.secrets
+*.token
+*.credentials
+.netrc
+.npmrc
+.pypirc
 
-# Local builds, backups and bundled signing tools
+# ---------------------------------------------------------------------------
+# Local build outputs, backups and bundled signing tools
+# ---------------------------------------------------------------------------
 backups/
 dist/
 tools/rcodesign
+Resources/ChatGPTKeychainHelper
 *.app/
 *.dmg
+*.pkg
 *.zip
+*.tar.gz
 
-# Credentials and local environment files
-.env
-.env.*
-*.secrets
-*.token
+# ---------------------------------------------------------------------------
+# Logs, caches and temporary local state
+# ---------------------------------------------------------------------------
+logs/
+*.log
+tmp/
+.cache/
+coverage/
+build/
+DerivedData/
+.build/
+.swiftpm/
 
-# macOS / Xcode local state
+# ---------------------------------------------------------------------------
+# IDE / editor and macOS local metadata
+# ---------------------------------------------------------------------------
 .DS_Store
+._*
+.Spotlight-V100
+.Trashes
+.idea/
+.vscode/
 xcuserdata/
 *.xcuserstate
+*.xcscmblueprint
+
+# ---------------------------------------------------------------------------
+# Node tooling (if tests or helpers are run with local npm packages)
+# ---------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

@@ -1,74 +1,268 @@
 # Codex-Plus-Native
 
-ChatGPT Plus 是一个面向 macOS 的原生客户端实验项目，使用 Swift/AppKit 与 WKWebView 承载界面，并通过 Codex app-server 连接本地会话、项目和运行时能力。
+一个面向 macOS 的原生 ChatGPT/Codex 客户端实验项目，使用 **Swift + AppKit + WKWebView** 构建，并通过本地 Codex app-server 驱动项目、会话、任务执行、通知和可视化界面。
 
-> 本项目是独立开发的客户端实现，不代表 OpenAI 官方产品，也不包含任何 OpenAI、ChatGPT 或 Codex 的私有凭据。
+> [!IMPORTANT]
+> 本项目是独立开发的第三方实验客户端，**不是 OpenAI 官方产品**，也不包含 OpenAI、ChatGPT、Codex 或任何第三方的私有凭据。登录令牌仅保存在本机 macOS Keychain 中。
 
-## 功能概览
+## 项目状态
 
-- 多账号登录态管理，凭据仅保存在本机 macOS Keychain。
-- 本地项目与会话列表、会话运行状态、未读/已读与 Dock 数字角标。
-- 定位原生 Codex 风格的侧栏、会话行、紧凑顶栏和右侧摘要面板。
-- 保留“产物式可视化”与“终端渲染”两种对话展示模式。
-- 支持会话完成通知、通知点击跳转、侧栏拖拽调宽。
-- 支持本地文件预览、内嵌可视化、Dot、定时任务和插件页面入口。
+- 平台：macOS 13+
+- 当前版本：`0.6.4 (28)`
+- 主要语言：Swift、JavaScript、HTML、CSS
+- 仓库内容：源码、资源、构建脚本、测试与脱敏预览页
+- 不包含：账号令牌、API Key、本机私钥、个人备份、已签名 `.app`、第三方签名工具二进制
+
+## 主要功能
+
+### 会话与任务
+
+- 通过 Codex app-server 管理本地项目、会话与任务执行。
+- 会话运行中在列表右侧显示旋转状态环。
+- 执行完成未读显示蓝点，失败显示红点；未读数量同步到 Dock 数字角标。
+- 支持会话已读/未读切换、全部已读、完成通知及通知点击跳转。
+- 多账号隔离，凭据与登录态使用本机 macOS Keychain 保存。
+
+### 桌面界面
+
+- 原生 Codex 风格侧栏、会话行、紧凑顶栏和右侧摘要面板。
+- 项目/会话悬浮层、面板边框与原生中性色板对齐。
+- 侧栏竖线拖拽调宽，宽度持久化，双击恢复默认值。
+- 对话区保留两种展示模式：
+  - **产物式可视化**：文件、图片、站点、表格与 Markdown 预览。
+  - **终端渲染**：Codex CLI 风格的活动与命令输出。
+- 文本输入控件无浏览器默认蓝色聚焦边框。
+- 环境/项目横条仅在新建会话阶段显示，已创建会话保持只读上下文。
+
+### 其他入口
+
+- Dot
+- 资料空间
+- 定时任务
+- 插件
+- 本地文件预览与内嵌可视化宿主
+
+## 架构
+
+```text
+Sources/
+├── App/                  AppKit/WebKit 应用层、窗口、账号、通知与状态桥
+│   ├── AppModel.swift
+│   ├── WebUIView.swift
+│   ├── TaskNotificationManager.swift
+│   └── ...
+├── Core/                 Codex 数据模型、RPC 客户端与未读状态跟踪
+│   ├── CodexModels.swift
+│   ├── CodexRPCClient.swift
+│   └── UnreadThreadTracker.swift
+├── CLI/                  自测与 app-server 验证入口
+└── KeychainHelper/       Keychain 辅助程序源码
+
+Resources/WebUI/          本地 Web UI、样式、可视化组件
+scripts/                  构建、签名与验证脚本
+tests/                    状态自测和浏览器 UI 回归夹具
+tools/preview.html        脱敏开发预览页
+AppIcon.icns              应用图标
+Info.plist                应用清单
+```
+
+运行关系：
+
+```text
+AppKit Main Window
+  └── WKWebView (local WebUI)
+        ├── nativeBridge → AppModel → Codex app-server
+        ├── local preview scheme → files / visualizations
+        └── native route overlay → Dot / Scheduled / Plugins pages
+```
 
 ## 环境要求
 
 - macOS 13 或更高版本
-- Xcode Command Line Tools（`swiftc`、`codesign`）
-- Google Chrome（仅用于 UI 回归测试）
-- `rcodesign`（用于本地自签名构建；不随仓库分发）
+- Xcode Command Line Tools：`swiftc`、`codesign`
+- Google Chrome：仅用于 UI 回归测试
+- `rcodesign`：本地自签名构建所需，**不随仓库分发**
 
-## 本地构建
+## 快速开始
+
+### 1. 生成本机签名身份
 
 ```bash
-# 1. 生成本机专用自签名证书（仅保存在被 .gitignore 排除的 signing/ 目录）
 bash scripts/setup-local-signing-identity.sh
-
-# 2. 提供 rcodesign；可使用系统命令，也可用 RCODESIGN 指向可执行文件
-RCODESIGN=/path/to/rcodesign bash scripts/build-native.sh
 ```
 
-构建输出位于 `dist/`，该目录不会提交到 Git。
+该命令仅在本机创建：
+
+```text
+signing/local-signing-key.pem
+signing/local-signing-cert.pem
+```
+
+`signing/` 已被 `.gitignore` 排除，切勿提交其中的私钥。
+
+### 2. 准备 rcodesign
+
+将 `rcodesign` 放到 `tools/rcodesign`，或使用环境变量指定：
+
+```bash
+export RCODESIGN=/path/to/rcodesign
+```
+
+也可以将 `rcodesign` 安装到 `PATH`，构建脚本会自动查找。
+
+### 3. 构建应用
+
+```bash
+RCODESIGN="${RCODESIGN:-$(pwd)/tools/rcodesign}" bash scripts/build-native.sh
+```
+
+脚本会：
+
+1. 编译 Swift 应用；
+2. 编译并签名本地 Keychain Helper；
+3. 复制 WebUI 与图标资源；
+4. 使用本机签名身份签名 `.app`；
+5. 校验 `codesign --verify --deep --strict`；
+6. 构建 `dist/verify-native-client` 验证程序。
+
+输出位于：
+
+```text
+dist/ChatGPT Plus Native.app
+dist/verify-native-client
+```
+
+`dist/` 和生成的 `Resources/ChatGPTKeychainHelper` 均不会提交到 Git。
+
+### 4. 仅重建 Keychain Helper
+
+```bash
+RCODESIGN=/path/to/rcodesign bash scripts/build-keychain-helper.sh
+```
 
 ## 测试
 
-```bash
-# 状态跟踪自测
-swiftc -parse-as-library -swift-version 5 Sources/Core/UnreadThreadTracker.swift tests/UnreadThreadTrackerSelfTest.swift -o /tmp/unread-thread-tracker-self-test
-/tmp/unread-thread-tracker-self-test
+### Swift 状态自测
 
-# UI 回归示例（每次使用独立 user-data-dir 避免污染浏览器配置）
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --headless=new --disable-gpu --no-sandbox \
-  --user-data-dir="$(mktemp -d /tmp/codex-plus-ui.XXXXXX)" \
-  --window-size=1440,1000 --virtual-time-budget=6000 --dump-dom \
-  "file://$PWD/tests/ui-native-window-chrome-test.html"
+```bash
+swiftc -parse-as-library -swift-version 5 \
+  Sources/Core/UnreadThreadTracker.swift \
+  tests/UnreadThreadTrackerSelfTest.swift \
+  -o /tmp/unread-thread-tracker-self-test
+
+/tmp/unread-thread-tracker-self-test
 ```
 
-## 目录结构
+预期输出：
 
 ```text
-Sources/App/          AppKit/WebKit 应用层
-Sources/Core/         Codex 模型、RPC 客户端与状态跟踪
-Sources/KeychainHelper/  Keychain Helper 源码
-Resources/WebUI/      本地 Web UI、样式与可视化组件
-scripts/              构建和本地签名脚本
-tests/                状态自测与 UI 回归夹具
-tools/preview.html    脱敏后的开发预览页
-AppIcon.icns          应用图标资源
-Info.plist            应用清单
+UnreadThreadTrackerSelfTest passed=true
 ```
 
-## 安全边界
+### Chrome 无头 UI 回归
 
-仓库不会提交以下内容：
+测试页均使用通用占位数据，不依赖个人账号或本机私人路径。
 
-- `backups/`、`dist/` 与任何已构建 `.app`
-- `signing/`、`*.pem`、`*.key`、`*.p12` 等签名或私钥材料
-- `.env`、令牌、密钥和其他本地凭据文件
-- 生成的 `Resources/ChatGPTKeychainHelper` 二进制
-- 本机 `tools/rcodesign` 二进制
+```bash
+for name in \
+  ui-native-window-chrome-test \
+  ui-thread-status-indicators-test \
+  ui-focus-composer-test \
+  ui-alignment-test \
+  ui-features-test \
+  ui-output-input-test \
+  ui-notifications-sidebar-test
+do
+  profile="$(mktemp -d /tmp/codex-plus-ui.XXXXXX)"
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    --headless=new --disable-gpu --no-sandbox \
+    --user-data-dir="$profile" \
+    --window-size=1440,1000 \
+    --virtual-time-budget=6000 \
+    --dump-dom \
+    "file://$(pwd)/tests/${name}.html"
+done
+```
 
-登录凭据存放在 macOS Keychain 中；测试和预览数据均已脱敏为通用占位内容。
+每个测试页会在 `<pre id="result">` 中输出 `passed: true/false` 与逐项检查结果。
+
+### 验证脚本
+
+```bash
+node scripts/verify-app-server-sharing.mjs
+```
+
+## 隐私与安全边界
+
+公开仓库只包含源码与脱敏测试数据。以下内容被明确禁止提交：
+
+- `backups/`、`dist/`、`*.app`、`*.dmg`、`*.pkg`
+- `signing/`、`*.pem`、`*.key`、`*.p12`、`*.pfx`
+- `.env*`、`*.token`、`*.secret`、`.netrc`、`.npmrc`、`.pypirc`
+- `tools/rcodesign` 二进制
+- 生成的 `Resources/ChatGPTKeychainHelper`
+- 日志、临时目录、IDE 本地状态和 macOS 元数据
+
+额外约定：
+
+1. 测试和预览页只使用 `example.com`、`测试用户`、`/tmp/chatgpt-plus/...` 等脱敏数据。
+2. Git 提交使用 GitHub noreply 邮箱。
+3. Token、OAuth 凭据和登录态只写入本机 Keychain 或本机被忽略的配置。
+4. 提交前应运行密钥/隐私扫描，并检查 `git diff --cached --name-only`。
+5. 如发现凭据误提交，应立即吊销并轮换，不应只删除文件后继续使用。
+
+## 已知限制
+
+- 应用依赖当前 ChatGPT 账号授权和本地 Codex 运行环境；未登录时只能查看登录界面。
+- 这是本机自签名开发版本，分发到其他 Mac 时需要替换为你自己的签名身份并重新构建。
+- 部分功能依赖 ChatGPT/Codex 上游接口与套餐权限，上游变更可能导致功能暂时不可用。
+- 当前不提供自动更新、公证分发或 Mac App Store 打包。
+
+## 回退与问题排查
+
+### 构建时报缺少 rcodesign
+
+```text
+Missing signing tool
+```
+
+请安装 `rcodesign`，或显式传入：
+
+```bash
+RCODESIGN=/path/to/rcodesign bash scripts/build-native.sh
+```
+
+### 签名校验失败
+
+确认本机签名身份存在且私钥未损坏：
+
+```bash
+bash scripts/setup-local-signing-identity.sh
+```
+
+若证书已存在但失效，请仅在本地删除 `signing/` 后重新生成。**不要将 `signing/` 提交到 Git。**
+
+### Keychain Helper 构建失败
+
+先确认签名身份存在，再执行：
+
+```bash
+RCODESIGN=/path/to/rcodesign bash scripts/build-keychain-helper.sh
+```
+
+## 贡献
+
+1. 不要提交任何账号、Token、密钥、Cookie、私钥、备份或个人路径。
+2. 修改 UI 后运行相关 Chrome 无头回归测试。
+3. 修改状态模型后运行 Swift 自测并更新测试夹具。
+4. 提交前执行：
+
+```bash
+git diff --check
+git diff --cached --name-only
+git status --short
+```
+
+## 免责声明
+
+本项目为独立实验实现，与 OpenAI 无隶属或官方背书关系。使用本项目所产生的账号、接口、费用和合规责任由使用者自行承担。
