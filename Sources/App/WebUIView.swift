@@ -723,24 +723,15 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
     private func fingerprintTranscript(_ items: [[String: Any]]) -> Int {
         var hasher = Hasher()
         hasher.combine(items.count)
-        for item in items {
-            hasher.combine(item["id"] as? String)
-            hasher.combine(item["type"] as? String)
-            hasher.combine(item["phase"] as? String)
-            hasher.combine(item["status"] as? String)
-            hasher.combine(item["_turnStatus"] as? String)
-            hasher.combine(item["_lifecycle"] as? String)
-            hasher.combine(item["_streaming"] as? Bool)
-            hasher.combine(item["text"] as? String)
-            hasher.combine(item["command"] as? String)
-            hasher.combine(item["aggregatedOutput"] as? String)
-            hasher.combine(item["_output"] as? String)
-            hasher.combine((item["summary"] as? [String])?.joined(separator: "\n"))
-            hasher.combine((item["content"] as? [String])?.joined(separator: "\n"))
-            hasher.combine((item["changes"] as? [[String: Any]])?.count)
-            hasher.combine(item["exitCode"] as? Int)
-            hasher.combine(item["_turnStartedAtMs"] as? Int)
-            hasher.combine(item["_turnCompletedAtMs"] as? Int)
+        if JSONSerialization.isValidJSONObject(items),
+           let data = try? JSONSerialization.data(withJSONObject: items, options: [.sortedKeys]) {
+            hasher.combine(data)
+        } else {
+            for item in items {
+                hasher.combine(item["id"] as? String)
+                hasher.combine(item["type"] as? String)
+                hasher.combine(item["text"] as? String)
+            }
         }
         return hasher.finalize()
     }

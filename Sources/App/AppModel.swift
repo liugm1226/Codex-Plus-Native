@@ -129,6 +129,7 @@ final class AppModel: ObservableObject {
     private var loadedThreadIDs = Set<String>()
     private var runningThreadIDs = Set<String>()
     private var runningTurnByThread: [String: String] = [:]
+    private var autoCompactAttempts: [String: Date] = [:]
     private var unreadTracker = UnreadThreadTracker()
     private var activeUnreadAccountKey = ""
     private var unreadActivationObservers: [NSObjectProtocol] = []
@@ -742,19 +743,43 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func compactThread(threadID: String) {
+    func compactThread(threadID: String, automatic: Bool = false) {
         client.compactThread(threadID: threadID) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success:
                 self.updateRuntime(threadID) { runtime in
                     runtime.isCompacting = true
-                    runtime.statusText = "正在压缩上下文"
+                    runtime.statusText = automatic ? "正在自动压缩上下文" : "正在压缩上下文"
                 }
             case .failure(let error):
-                self.errorMessage = error.localizedDescription
+                if automatic {
+                    self.lastStderr = "Automatic compaction failed: \(error.localizedDescription)"
+                } else {
+                    self.errorMessage = error.localizedDescription
+                }
             }
         }
+    }
+
+    private func maybeAutoCompact(threadID: String) {
+        guard threadID == selectedThreadID, threadID == activeThreadID else { return }
+        let runtime = runtime(for: threadID)
+        guard runtime.queueCount == 0, runtime.queuedMessages.isEmpty else { return }
+        if let window = runtime.tokenUsage.modelContextWindow,
+           window > 12_000,
+           runtime.tokenUsage.remainingPercent > CodexAutoCompactionPolicy.remainingPercentThreshold {
+            autoCompactAttempts.removeValue(forKey: threadID)
+            return
+        }
+        guard CodexAutoCompactionPolicy.shouldCompact(
+            usage: runtime.tokenUsage,
+            isRunning: runtime.isRunning,
+            isCompacting: runtime.isCompacting,
+            lastAttemptAt: autoCompactAttempts[threadID]
+        ) else { return }
+        autoCompactAttempts[threadID] = Date()
+        compactThread(threadID: threadID, automatic: true)
     }
 
     var threadGroups: [ThreadGroup] {
@@ -1266,6 +1291,7 @@ final class AppModel: ObservableObject {
         loadedThreadIDs.removeAll()
         runningThreadIDs.removeAll()
         runningTurnByThread.removeAll()
+        autoCompactAttempts.removeAll()
         unreadTracker.clear()
         unreadThreadIDs = []
         activeUnreadAccountKey = ""
@@ -1365,6 +1391,7 @@ final class AppModel: ObservableObject {
         loadedThreadIDs.removeAll()
         runningThreadIDs.removeAll()
         runningTurnByThread.removeAll()
+        autoCompactAttempts.removeAll()
         ownsActiveThread = false
         isBusy = false
         isRefreshingModels = false
@@ -1429,6 +1456,7 @@ final class AppModel: ObservableObject {
         loadedThreadIDs.removeAll()
         runningThreadIDs.removeAll()
         runningTurnByThread.removeAll()
+        autoCompactAttempts.removeAll()
         threadRuntimes.removeAll()
         activeThreadID = nil
         if client.isRunning {
@@ -3803,6 +3831,7 @@ final class AppModel: ObservableObject {
             updateRuntime(threadID) { runtime in
                 runtime.tokenUsage = usage
             }
+            maybeAutoCompact(threadID: threadID)
 
         case "thread/status/changed":
             guard let threadID = params["threadId"] as? String,
@@ -4098,6 +4127,12 @@ final class AppModel: ObservableObject {
                         items[index]["_turnId"] = completedTurnID
                         items[index]["_turnStatus"] = turnStatus
                     }
+                    if let itemStatus = items[index]["status"] as? String,
+                       ["inProgress", "in_progress", "running"].contains(itemStatus) {
+                        items[index]["status"] = turnStatus == "failed"
+                            ? "failed"
+                            : (turnStatus == "interrupted" ? "declined" : "completed")
+                    }
                     if let startedAtMs { items[index]["_turnStartedAtMs"] = startedAtMs }
                     if let completedAtMs { items[index]["_turnCompletedAtMs"] = completedAtMs }
                     if let durationMs { items[index]["_turnDurationMs"] = durationMs }
@@ -4141,6 +4176,7 @@ final class AppModel: ObservableObject {
             refreshThreads()
             refreshRateLimits()
             refreshThreadQueue(threadID: threadID)
+            maybeAutoCompact(threadID: threadID)
 
         case "account/rateLimits/updated":
             refreshRateLimits()

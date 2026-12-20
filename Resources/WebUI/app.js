@@ -58,6 +58,9 @@
     video: pathIcon('<rect x="3" y="5" width="14" height="14" rx="2"/><path d="m17 10 4-2v8l-4-2"/>', 18),
     code: pathIcon('<path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m14 5-4 14"/>', 18),
     codexMark: pathIcon('<circle cx="12" cy="12" r="8"/><path d="M9 10.5c.8-1.7 4.5-1.7 5.5.3.9 2-.8 4.6-2.7 4.6-1.5 0-2.8-.8-3.5-2"/>', 16),
+    globe: pathIcon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z"/>', 18),
+    link: pathIcon('<path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/>', 17),
+    summaryList: pathIcon('<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>', 18),
   };
 
   function emptyState() {
@@ -308,10 +311,13 @@
   let previewPanel = null;
   let conversationRenderMode = "artifact";
   let summaryPanelOpen = true;
-  let summaryPanelWidth = 340;
+  let summaryPanelWidth = 384;
+  let summaryShowAllSources = false;
   let rightPanelResize = null;
   let taskSectionOpen = true;
   const expandedTaskNodes = new Set();
+  const activityDisclosurePrefs = new Map();
+  let liveDurationTimer = null;
   let permissionConfirmOpen = false;
   let copiedCopyId = "";
   let copiedCopyTimer = null;
@@ -349,7 +355,7 @@
     appearanceTheme = localStorage.getItem("local.chatgpt.plus.theme") || "dark";
     conversationRenderMode = localStorage.getItem("local.chatgpt.plus.render-mode") === "terminal" ? "terminal" : "artifact";
     summaryPanelOpen = localStorage.getItem("local.chatgpt.plus.summary-panel-open") !== "0";
-    summaryPanelWidth = Math.max(280, Math.min(720, Number(localStorage.getItem("local.chatgpt.plus.summary-panel-width")) || 340));
+    summaryPanelWidth = Math.max(320, Math.min(720, Number(localStorage.getItem("local.chatgpt.plus.summary-panel-width")) || 384));
     taskSectionOpen = localStorage.getItem("local.chatgpt.plus.task-section-open") !== "0";
   } catch (_) {}
 
@@ -1540,6 +1546,7 @@
     }
     if (previousThreadID && previousThreadID !== state.selectedThreadID) {
       previewPanel = null;
+      summaryShowAllSources = false;
       mentionContext = null;
       mentionMenuDismissed = false;
       mentionSearchQuery = null;
@@ -1681,19 +1688,28 @@
     }
     if (existing.nodeType !== Node.ELEMENT_NODE) return existing;
 
+    const incomingActivityKey = incoming.dataset?.activityKey || "";
+    const preserveDetailsOpen = existing.tagName === "DETAILS" &&
+      existing.dataset.userToggled === "1" &&
+      (!incomingActivityKey || existing.dataset.activityKey === incomingActivityKey);
+    const preservedDetailsOpen = preserveDetailsOpen ? existing.open : null;
+
     for (const attribute of Array.from(existing.attributes)) {
       if (attribute.name === "srcdoc") continue;
+      if (preserveDetailsOpen && (attribute.name === "open" || attribute.name === "data-user-toggled")) continue;
       if (!incoming.hasAttribute(attribute.name)) existing.removeAttribute(attribute.name);
     }
     for (const attribute of Array.from(incoming.attributes)) {
       if (attribute.name === "srcdoc") continue;
+      if (preserveDetailsOpen && attribute.name === "open") continue;
       if (existing.getAttribute(attribute.name) !== attribute.value) {
         existing.setAttribute(attribute.name, attribute.value);
       }
     }
 
-    if (existing.tagName === "DETAILS" && existing.dataset.userToggled === "1") {
+    if (preserveDetailsOpen) {
       // Preserve a user's explicit expand/collapse while streaming updates arrive.
+      existing.open = preservedDetailsOpen;
     } else if (existing.tagName === "DETAILS") {
       existing.open = incoming.hasAttribute("open");
     }
@@ -1735,6 +1751,34 @@
         root.removeChild(oldChild);
       }
     }
+  }
+
+  function syncLiveDurationClock() {
+    const runtime = runtimeFor(state.selectedThreadID);
+    const shouldRun = !document.hidden && Boolean(state.selectedThread && runtime?.isRunning);
+    if (!shouldRun) {
+      if (liveDurationTimer) {
+        window.clearInterval(liveDurationTimer);
+        liveDurationTimer = null;
+      }
+      return;
+    }
+    if (liveDurationTimer) return;
+    liveDurationTimer = window.setInterval(() => {
+      const currentRuntime = runtimeFor(state.selectedThreadID);
+      if (!currentRuntime?.isRunning) {
+        window.clearInterval(liveDurationTimer);
+        liveDurationTimer = null;
+        return;
+      }
+      document.querySelectorAll(".cx-live-duration[data-live-start-ms]").forEach((node) => {
+        const startedAtMs = Number(node.dataset.liveStartMs || 0);
+        const status = node.dataset.liveStatus || "working";
+        if (startedAtMs > 0) {
+          node.textContent = turnActivityLabel(status, Math.max(0, Date.now() - startedAtMs));
+        }
+      });
+    }, 1000);
   }
 
   function render() {
@@ -1851,6 +1895,7 @@
       }
     }
     syncNativeRouteInset();
+    syncLiveDurationClock();
   }
 
   function renderLegacySidebar() {
@@ -3832,31 +3877,54 @@
 
   function turnActivityState(items, turnStatus, runtime) {
     const statuses = items.map((item) => transcriptStatus(item));
-    const stopped = turnStatus === "interrupted" ||
-      statuses.includes("declined") ||
-      items.some((item) => item?._turnStatus === "interrupted");
-    const failed = turnStatus === "failed" || statuses.includes("failed") ||
-      items.some((item) => item?._turnStatus === "failed");
+    const normalizedTurnStatus = String(turnStatus || "").toLowerCase();
+    const explicitTurnStatus = normalizedTurnStatus.length > 0;
+    const terminalTurn = ["completed", "failed", "interrupted", "cancelled", "canceled"].includes(normalizedTurnStatus);
+    const stopped = normalizedTurnStatus === "interrupted" || normalizedTurnStatus === "cancelled" || normalizedTurnStatus === "canceled" ||
+      (!explicitTurnStatus && (statuses.includes("declined") || items.some((item) => item?._turnStatus === "interrupted")));
+    const failed = normalizedTurnStatus === "failed" ||
+      (!explicitTurnStatus && (statuses.includes("failed") || items.some((item) => item?._turnStatus === "failed")));
     const turnId = String(items.find((item) => item?._turnId || item?.turnId)?._turnId ||
       items.find((item) => item?.turnId)?.turnId || "");
-    const running = statuses.some((status) => status === "inProgress" || status === "in_progress" || status === "running") ||
+    const streaming = items.some((item) => item?._streaming);
+    const statusLooksActive = statuses.some((status) => status === "inProgress" || status === "in_progress" || status === "running");
+    const runtimeMatchesTurn = !turnId || runtime?.activeTurnId === turnId || !runtime?.activeTurnId;
+    const running = !terminalTurn && (
+      Boolean(runtime?.isRunning && runtimeMatchesTurn) ||
       turnStatus === "inProgress" || turnStatus === "in_progress" ||
-      Boolean(runtime?.isRunning && (!turnId || runtime.activeTurnId === turnId || items.some((item) => item?._streaming)));
+      (!runtime && (statusLooksActive || streaming))
+    );
     if (stopped) return "stopped";
     if (running) return "working";
     if (failed) return "failed";
     return "worked";
   }
 
-  function turnActivityDuration(items, running) {
+  function turnActivityStart(items, runtime = null) {
+    const starts = items
+      .map((item) => Number(item?._turnStartedAtMs || item?.startedAtMs || 0))
+      .filter((value) => value > 0);
+    if (starts.length) return Math.min(...starts);
+    const runtimeStart = Number(runtime?.turnStartedAtMs || 0);
+    return runtimeStart > 0 ? runtimeStart : 0;
+  }
+
+  function turnActivityDuration(items, running, runtime = null) {
     const explicit = items.find((item) => Number.isFinite(Number(item?._turnDurationMs))) ? Number(items.find((item) => Number.isFinite(Number(item?._turnDurationMs)))._turnDurationMs) : null;
     if (explicit && explicit > 0) return explicit;
-    const starts = items.map((item) => Number(item?._turnStartedAtMs || item?.startedAtMs || 0)).filter((value) => value > 0);
     const ends = items.map((item) => Number(item?._turnCompletedAtMs || item?.completedAtMs || 0)).filter((value) => value > 0);
-    const startedAt = starts.length ? Math.min(...starts) : 0;
+    const startedAt = turnActivityStart(items, runtime);
     const completedAt = ends.length ? Math.max(...ends) : (running ? Date.now() : 0);
     if (startedAt && completedAt >= startedAt) return completedAt - startedAt;
     return 0;
+  }
+
+  function turnActivityLabel(status, elapsedMs) {
+    const duration = formatCodexDuration(elapsedMs);
+    if (status === "working") return duration && elapsedMs > 0 ? `正在工作 ${duration}` : "正在工作";
+    if (status === "stopped") return duration && elapsedMs > 0 ? `你已停止 ${duration}` : "你已停止";
+    if (status === "failed") return duration && elapsedMs > 0 ? `执行失败 ${duration}` : "执行失败";
+    return duration && elapsedMs > 0 ? `已工作 ${duration}` : "已工作";
   }
 
   function renderLegacyTurnActivityGroup(items, runtime) {
@@ -4120,112 +4188,153 @@
     `;
   }
 
-  function renderSummaryPanelBody(runtime, thread) {
-    const usage = runtime?.tokenUsage || {};
-    const remaining = Math.max(0, Math.min(100, Number(usage.remainingPercent ?? 100)));
-    const contextTokens = Number(usage.contextTokens || 0);
-    const contextWindow = Number(usage.modelContextWindow || 0);
-    const planSteps = runtime?.planSteps || [];
-    const nodes = runtime?.taskNodes || [];
-    const running = Boolean(runtime?.isRunning);
-    const compacting = Boolean(runtime?.isCompacting);
-    const summary = state.conversationSummary || {};
-    const summaryText = String(summary.preview || thread?.preview || "暂无会话摘要").trim();
-    const summaryCwd = String(summary.cwd || thread?.cwd || "");
-    const branch = summary.gitInfo?.branch || "";
-    const outputs = collectPreviewOutputs(thread, state.transcript, state.messages);
-    const nodeHtml = nodes.map((node) => {
-      const key = `${thread?.id || state.selectedThreadID || ""}:${node.id || node.title || "node"}`;
-      const expanded = expandedTaskNodes.has(key);
-      const detail = String(node.detail || "");
+  function collectSummaryOutputItems(thread) {
+    const root = String(thread?.cwd || "");
+    const outputs = new Map();
+    for (const output of collectPreviewOutputs(thread, state.transcript, state.messages)) {
+      const key = output.absolutePath ? `file:${output.absolutePath}` : `file:${output.path}`;
+      outputs.set(key, output);
+    }
+    const scanUrls = (text) => {
+      const source = String(text || "");
+      const pattern = /(?:https?:\/\/|(?:127\.0\.0\.1|localhost)(?::\d+)?)(?:[^\s<>"'`)\]]+)/g;
+      let match;
+      while ((match = pattern.exec(source))) {
+        let raw = match[0].replace(/[.,;:!?，。；：！？]+$/g, "");
+        if (!raw) continue;
+        const absolute = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+        let parsed;
+        try { parsed = new URL(absolute); } catch (_) { continue; }
+        if (!["http:", "https:"].includes(parsed.protocol)) continue;
+        const key = `url:${parsed.toString()}`;
+        if (outputs.has(key)) continue;
+        const label = /^(127\.0\.0\.1|localhost)$/i.test(parsed.hostname)
+          ? `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`
+          : parsed.toString();
+        outputs.set(key, {
+          kind: "site",
+          name: label,
+          url: parsed.toString(),
+          path: parsed.toString(),
+          root,
+          source: "链接",
+        });
+      }
+    };
+    for (const item of (state.transcript || [])) {
+      if (item?.type === "agentMessage") scanUrls(item.text);
+    }
+    for (const message of (state.messages || [])) {
+      if (message?.role === "assistant") scanUrls(message.text);
+    }
+    return Array.from(outputs.values()).slice(0, 8);
+  }
+
+  function collectSummarySources(thread) {
+    const root = String(thread?.cwd || "");
+    const sources = new Map();
+    const add = (block) => {
+      if (!block || !block.type || block.type === "text" || block.type === "input_text") return;
+      const item = normalizeTranscriptAttachment(block || {});
+      if (!item || item.kind === "skill" || item.kind === "mention") return;
+      const rawPath = String(item.path || "");
+      const absolutePath = rawPath ? resolveLocalPreviewPath(rawPath, root) : "";
+      const url = String(item.url || "");
+      if (!absolutePath && !url) return;
+      const key = absolutePath || url || `${item.kind}:${item.name}`;
+      if (!key || sources.has(key)) return;
+      const name = String(item.name || rawPath.split("/").filter(Boolean).pop() || absolutePath.split("/").filter(Boolean).pop() || "来源");
+      sources.set(key, {
+        ...item,
+        name,
+        path: absolutePath || rawPath,
+        absolutePath: absolutePath || rawPath,
+        url,
+        root,
+      });
+    };
+    const scanImages = (text) => {
+      const pattern = /!\[[^\]]*\]\(([^)\s]+)\)/g;
+      let match;
+      while ((match = pattern.exec(String(text || "")))) {
+        const target = localPreviewTarget(match[1], root);
+        if (target?.kind === "local") add({ type: "localImage", path: target.path });
+      }
+    };
+    for (const item of (state.transcript || [])) {
+      if (item?.type === "userMessage") {
+        for (const block of (item.content || [])) add(block);
+      } else if (item?.type === "imageView") {
+        add({ type: "localImage", path: item.path, url: item.url });
+      }
+    }
+    for (const message of (state.messages || [])) {
+      if (message?.role === "user") scanImages(message.text);
+    }
+    return Array.from(sources.values()).slice(0, 24);
+  }
+
+  function renderSummaryPanelBody(_runtime, thread) {
+    const outputs = collectSummaryOutputItems(thread);
+    const sources = collectSummarySources(thread);
+    const visibleSources = summaryShowAllSources ? sources : sources.slice(0, 4);
+    const root = String(thread?.cwd || "");
+    const outputHtml = outputs.map((output) => {
+      if (output.url) {
+        return `
+          <button class="cx-summary-row" data-action="openUrlPreview" data-url="${escAttr(output.url)}" title="${escAttr(output.url)}">
+            <span class="cx-summary-row-icon">${icons.globe}</span>
+            <span class="cx-summary-row-label">${esc(output.name)}</span>
+          </button>
+        `;
+      }
+      const absolutePath = output.absolutePath || resolveLocalPreviewPath(output.path, output.root || root);
       return `
-        <div class="task-node status-${escAttr(node.status || "pending")} ${expanded ? "expanded" : ""}">
-          <div class="task-node-rail"><span class="task-node-dot"></span><span class="task-node-line"></span></div>
-          <div class="task-node-content">
-            <button class="task-node-toggle" data-action="toggleTaskNode" data-node-key="${escAttr(key)}" aria-expanded="${expanded ? "true" : "false"}">
-              <div class="task-node-head">
-                <span class="task-node-kind">${esc(taskKindLabel(node.kind))}</span>
-                <span class="task-node-status">${esc(taskStatusLabel(node.status))}</span>
-              </div>
-              <div class="task-node-title-row">
-                <span class="task-node-title">${esc(node.title || "任务节点")}</span>
-                ${detail ? `<span class="task-node-chevron">${expanded ? icons.chevronUp : icons.chevronDown}</span>` : ""}
-              </div>
-            </button>
-            ${expanded && detail ? `<pre class="task-node-detail">${esc(detail)}</pre>` : ""}
-            ${node.exitCode !== null && node.exitCode !== undefined ? `<div class="task-node-meta">exit ${esc(node.exitCode)} · ${esc(formatDuration(node.durationMs))}</div>` : ""}
-          </div>
-        </div>
+        <button class="cx-summary-row" data-action="openPreview" data-path="${escAttr(absolutePath || output.path)}" data-root="${escAttr(output.root || root)}" title="${escAttr(absolutePath || output.path)}">
+          <span class="cx-summary-row-icon ${output.kind === "site" ? "is-web" : ""}">${output.kind === "site" ? icons.globe : previewKindIcon(output.kind)}</span>
+          <span class="cx-summary-row-label">${esc(output.name)}</span>
+        </button>
       `;
     }).join("");
-    const planHtml = planSteps.map((step) => `
-      <div class="plan-node status-${escAttr(step.status || "pending")}">
-        <span class="plan-node-icon">${step.status === "completed" ? "✓" : (step.status === "inProgress" ? "●" : "○")}</span>
-        <span class="plan-node-text">${esc(step.step)}</span>
-      </div>
-    `).join("");
-    const outputHtml = outputs.length ? outputs.map((output) => `
-      <div class="summary-output-row">
-        <button class="summary-output-main" data-action="openPreview" data-path="${escAttr(output.absolutePath)}" data-root="${escAttr(output.root)}" title="预览 ${escAttr(output.absolutePath)}">
-          <span class="summary-output-icon">${previewKindIcon(output.kind)}</span>
-          <span class="summary-output-copy"><strong>${esc(output.name)}</strong><small>${esc(output.source || output.kind)}</small></span>
+    const sourceHtml = visibleSources.map((source) => {
+      const previewSrc = attachmentPreviewSource({ ...source, kind: source.kind === "image" ? "image" : source.kind }, root);
+      const icon = previewSrc
+        ? `<img src="${escAttr(previewSrc)}" alt="${escAttr(source.name)}" loading="lazy" />`
+        : previewKindIcon(source.kind);
+      const action = source.url && !source.absolutePath
+        ? `data-action="openExternalURL" data-url="${escAttr(source.url)}"`
+        : `data-action="openPreview" data-path="${escAttr(source.absolutePath || source.path || "")}" data-root="${escAttr(root)}"`;
+      return `
+        <button class="cx-summary-row cx-summary-source-row" ${action} title="${escAttr(source.absolutePath || source.url || source.name)}">
+          <span class="cx-summary-row-thumb">${icon}</span>
+          <span class="cx-summary-row-label">${esc(source.name)}</span>
         </button>
-        <button class="summary-output-action" data-action="revealPath" data-path="${escAttr(output.absolutePath)}" title="在 Finder 中显示">${icons.folder}</button>
-      </div>
-    `).join("") : '<div class="task-panel-empty compact">当前会话尚未生成可预览文件。</div>';
-
+      `;
+    }).join("");
+    const showAll = sources.length > 4 ? `
+      <button class="cx-summary-show-all" data-action="toggleSummarySources" aria-expanded="${summaryShowAllSources ? "true" : "false"}">
+        <span class="cx-summary-row-icon">${icons.link}</span>
+        <span>${summaryShowAllSources ? "收起" : "查看全部"}</span>
+      </button>
+    ` : "";
     return `
-      ${summaryText ? `
-        <div class="summary-meta-card">
-          <div class="summary-meta-label">会话摘要</div>
-          <div class="summary-meta-text">${esc(summaryText.slice(0, 240))}</div>
-          <div class="summary-meta-tags">
-            ${summaryCwd ? `<span title="${escAttr(summaryCwd)}">${esc(summaryCwd.split("/").filter(Boolean).pop() || summaryCwd)}</span>` : ""}
-            ${branch ? `<span>${esc(branch)}</span>` : ""}
-            ${summary.modelProvider ? `<span>${esc(summary.modelProvider)}</span>` : ""}
+      <div class="cx-summary-body">
+        <section class="cx-summary-section" aria-label="输出内容">
+          <div class="cx-summary-section-head">
+            <span>输出内容</span>
+            <button class="cx-summary-add" data-action="chooseAttachments" title="添加文件" aria-label="添加文件">${icons.plus}</button>
           </div>
-        </div>
-      ` : ""}
-      <div class="context-card">
-        <div class="context-card-head">
-          <span>会话上下文</span>
-          <strong>${esc(remaining)}% 剩余</strong>
-        </div>
-        <div class="context-bar"><span style="width:${remaining}%"></span></div>
-        <div class="context-meta">
-          ${contextWindow ? `${esc(formatTokenCount(contextTokens))} / ${esc(formatTokenCount(contextWindow))} tokens` : "等待 Codex 返回上下文窗口"}
-        </div>
-        <div class="context-meta">累计 ${esc(formatTokenCount(usage.totalTokens || 0))} tokens · 输出 ${esc(formatTokenCount(usage.outputTokens || 0))}</div>
-        <button class="context-compact-btn" data-action="compactThread" data-thread-id="${escAttr(thread.id)}" ${compacting || state.connection.isBusy || !state.connection.isActiveThreadReady ? "disabled" : ""}>
-          ${compacting ? '<span class="spinner mini-spinner"></span>正在压缩上下文' : "压缩会话上下文"}
-        </button>
-      </div>
-
-      <section class="summary-section">
-        <div class="task-section-title"><span>输出文件</span><span class="task-node-count">${outputs.length}</span></div>
-        <div class="summary-outputs">${outputHtml}</div>
-      </section>
-
-      ${planSteps.length ? `
-        <section class="summary-section">
-          <div class="task-section-title"><span>执行计划</span><span class="task-node-count">${planSteps.length}</span></div>
-          <div class="plan-list">${planHtml}</div>
+          <div class="cx-summary-list">${outputHtml || '<div class="cx-summary-empty">暂无输出内容</div>'}</div>
         </section>
-      ` : ""}
-
-      <section class="summary-section">
-        <button class="task-section-toggle" data-action="toggleTaskSection" aria-expanded="${taskSectionOpen ? "true" : "false"}">
-          <span>任务节点</span>
-          <span class="task-node-count">${nodes.length}</span>
-          <span class="task-section-chevron">${taskSectionOpen ? icons.chevronUp : icons.chevronDown}</span>
-        </button>
-        ${taskSectionOpen ? `
-          <div class="task-timeline">
-            ${nodeHtml || `<div class="task-panel-empty">${running ? "正在收集本轮任务节点…" : "发送任务后，命令、文件修改、MCP、联网搜索、子智能体和上下文压缩会按原生事件显示为垂直节点。"}</div>`}
+        <section class="cx-summary-section" aria-label="来源">
+          <div class="cx-summary-section-head">
+            <span>来源</span>
+            <button class="cx-summary-add" data-action="chooseAttachments" title="添加来源文件" aria-label="添加来源文件">${icons.plus}</button>
           </div>
-        ` : ""}
-      </section>
-      ${runtime?.lastError ? `<div class="task-panel-error">${esc(runtime.lastError)}</div>` : ""}
+          <div class="cx-summary-list">${sourceHtml || '<div class="cx-summary-empty">暂无来源</div>'}</div>
+          ${showAll}
+        </section>
+      </div>
     `;
   }
 
@@ -4239,6 +4348,7 @@
     }
     if (previewPanel) {
       const absolutePath = resolveLocalPreviewPath(previewPanel.path, previewPanel.root);
+      const isUrlPreview = Boolean(previewPanel.url);
       return `
         <aside class="task-panel right-panel preview-open" style="width:${summaryPanelWidth}px" aria-label="文件预览">
           <div class="right-panel-resizer" data-resize-panel="true" title="调整预览面板宽度"></div>
@@ -4248,8 +4358,10 @@
               <div><div class="task-panel-title">${esc(previewPanel.title || "预览")}</div><div class="task-panel-sub">${esc(previewPanel.extension ? previewPanel.extension.toUpperCase() : "本地预览")}</div></div>
             </div>
             <div class="right-panel-actions">
-              <button class="right-panel-action" data-action="revealPath" data-path="${escAttr(absolutePath || previewPanel.path)}" title="在 Finder 中显示">${icons.folder}</button>
-              <button class="right-panel-action" data-action="openPath" data-path="${escAttr(absolutePath || previewPanel.path)}" title="在默认应用中打开">${icons.download}</button>
+              ${isUrlPreview
+                ? `<button class="right-panel-action" data-action="openExternalURL" data-url="${escAttr(previewPanel.url)}" title="在浏览器中打开">${icons.globe}</button>`
+                : `<button class="right-panel-action" data-action="revealPath" data-path="${escAttr(absolutePath || previewPanel.path)}" title="在 Finder 中显示">${icons.folder}</button>
+                   <button class="right-panel-action" data-action="openPath" data-path="${escAttr(absolutePath || previewPanel.path)}" title="在默认应用中打开">${icons.download}</button>`}
               <button class="right-panel-action" data-action="closePreview" title="关闭预览并返回摘要">${icons.x}</button>
             </div>
           </div>
@@ -4261,7 +4373,7 @@
       <aside class="task-panel right-panel" style="width:${summaryPanelWidth}px" aria-label="摘要">
         <div class="right-panel-resizer" data-resize-panel="true" title="调整摘要面板宽度"></div>
         <div class="right-panel-header">
-          <div class="right-panel-heading"><div><div class="task-panel-title">摘要</div><div class="task-panel-sub">${esc(runtime?.statusText || (runtime?.isRunning ? "执行中" : "任务与上下文"))}</div></div></div>
+          <div class="right-panel-heading"><div class="task-panel-title">摘要</div></div>
           <div class="right-panel-actions">
             <button class="right-panel-action" data-action="refreshConversationSummary" data-thread-id="${escAttr(thread.id)}" title="刷新摘要">${icons.refresh}</button>
             <button class="right-panel-action" data-action="toggleSummaryPanel" title="收起摘要">${icons.panelRight}</button>
@@ -7239,6 +7351,20 @@
     `;
   }
 
+  function renderLiveWorkStatus(runtime) {
+    const startedAtMs = Number(runtime?.turnStartedAtMs || 0);
+    const elapsed = startedAtMs > 0 ? Math.max(0, Date.now() - startedAtMs) : 0;
+    const liveAttrs = startedAtMs > 0
+      ? ` data-live-start-ms="${startedAtMs}" data-live-status="working"`
+      : "";
+    return `
+      <div class="cx-live-work-status" role="status" aria-live="polite">
+        <span class="spinner mini-spinner" aria-hidden="true"></span>
+        <span class="cx-live-duration"${liveAttrs}>${esc(turnActivityLabel("working", elapsed))}</span>
+      </div>
+    `;
+  }
+
   function turnActivityFacts(items) {
     let commands = 0;
     let searches = 0;
@@ -7273,20 +7399,22 @@
     return parts;
   }
 
-  function renderTurnActivityGroup(items, runtime) {
+  function renderTurnActivityGroup(items, runtime, options = {}) {
     if (!items.length) return "";
     const turnStatus = items.find((item) => item?._turnStatus)?._turnStatus || "";
     const status = turnActivityState(items, turnStatus, runtime);
-    const elapsed = turnActivityDuration(items, status === "working");
-    const duration = formatCodexDuration(elapsed);
-    const facts = turnActivityFacts(items);
-    const factText = facts.join(" · ");
-    let label = "已工作";
-    if (status === "working") label = elapsed > 0 ? `正在工作 · ${duration}` : "正在工作";
-    else if (status === "stopped") label = elapsed > 0 ? `你已停止 · ${duration}` : "你已停止";
-    else if (status === "failed") label = elapsed > 0 ? `执行失败 · ${duration}` : "执行失败";
-    else label = elapsed > 0 ? `已工作 · ${duration}` : "已工作";
-    if (factText) label = `${label} · ${factText}`;
+    const elapsed = turnActivityDuration(items, status === "working", runtime);
+    const label = turnActivityLabel(status, elapsed);
+    const startedAtMs = turnActivityStart(items, runtime);
+    const turnId = items.find((item) => item?._turnId || item?.turnId)?._turnId ||
+      items.find((item) => item?.turnId)?.turnId || "";
+    const activityKey = options.key || `${state.selectedThreadID || "thread"}:${turnId || items[0]?.id || "activity"}`;
+    const preference = activityDisclosurePrefs.get(activityKey);
+    const defaultOpen = status === "working";
+    const open = preference === undefined ? defaultOpen : Boolean(preference);
+    const liveAttrs = status === "working" && startedAtMs > 0
+      ? ` data-live-start-ms="${startedAtMs}" data-live-status="working"`
+      : "";
     const marker = status === "working"
       ? '<span class="spinner mini-spinner"></span>'
       : (status === "failed"
@@ -7297,10 +7425,10 @@
     const details = items.map(renderTranscriptItem).filter(Boolean).join("");
     return `
       <div class="transcript-cell codex-turn-activity cx-work-group status-${escAttr(status)}">
-        <details class="codex-turn-activity-disclosure cx-work-disclosure" ${transcriptDetailsExpanded ? "open" : ""}>
+        <details class="codex-turn-activity-disclosure cx-work-disclosure" data-activity-key="${escAttr(activityKey)}" ${open ? "open" : ""}>
           <summary class="codex-turn-activity-summary cx-work-summary">
             <span class="codex-turn-activity-marker">${marker}</span>
-            <span class="codex-turn-activity-label">${esc(label)}</span>
+            <span class="codex-turn-activity-label ${status === "working" ? "cx-live-duration" : ""}"${liveAttrs}>${esc(label)}</span>
             <span class="codex-turn-activity-chevron">${icons.chevronRight}</span>
           </summary>
           <div class="codex-turn-activity-items cx-work-items">${details}</div>
@@ -7334,47 +7462,52 @@
         const userHtml = renderUserTranscriptItem(bucket.user);
         if (userHtml) output += userHtml;
       }
-      const turnID = bucket.items.find((item) => item?._turnId || item?.turnId)?._turnId ||
-        bucket.items.find((item) => item?.turnId)?.turnId || "";
+      const validItems = bucket.items.filter((item) => item && item.type);
+      const turnID = validItems.find((item) => item?._turnId || item?.turnId)?._turnId ||
+        validItems.find((item) => item?.turnId)?.turnId || "";
       const turnKey = turnID || bucket.key;
-      const workBuffer = [];
+      const hasFinalReply = validItems.some((item) =>
+        item.type === "agentMessage" && item.phase !== "commentary"
+      );
+      const workItems = [];
+      const visibleItems = [];
       const fileChanges = [];
-      const flushWork = () => {
-        if (!workBuffer.length) return;
-        output += renderTurnActivityGroup(workBuffer.splice(0), runtime);
-      };
-      const flushChanges = () => {
-        if (!fileChanges.length) return;
-        const changesCard = renderTurnChangesCard(fileChanges.splice(0), turnKey);
-        if (changesCard) output += changesCard;
-      };
-      for (const item of bucket.items) {
+      for (const item of validItems) {
         if (item.type === "notice") {
-          flushWork();
-          flushChanges();
-          const html = renderTranscriptNotice(item);
-          if (html) output += html;
+          visibleItems.push(item);
           continue;
         }
-        if (item.type === "agentMessage" && item.phase !== "commentary") {
-          flushWork();
-          flushChanges();
-          const html = renderAgentTranscriptItem(item);
-          if (html) output += html;
+        if (item.type === "agentMessage") {
+          if (item.phase === "commentary" && hasFinalReply) {
+            workItems.push(item);
+          } else {
+            visibleItems.push(item);
+          }
           continue;
         }
         if (isCodexWorkItem(item)) {
-          if (item.type === "fileChange") fileChanges.push(item);
-          workBuffer.push(item);
+          if (item.type === "fileChange") {
+            fileChanges.push(item);
+          } else {
+            workItems.push(item);
+          }
           continue;
         }
-        flushWork();
-        flushChanges();
+        visibleItems.push(item);
+      }
+      if (workItems.length) {
+        output += renderTurnActivityGroup(workItems, runtime, {
+          key: `${state.selectedThreadID || "thread"}:${turnKey}:activity`,
+        });
+      }
+      if (fileChanges.length) {
+        const changesCard = renderTurnChangesCard(fileChanges, turnKey);
+        if (changesCard) output += changesCard;
+      }
+      for (const item of visibleItems) {
         const html = renderTranscriptItem(item);
         if (html) output += html;
       }
-      flushWork();
-      flushChanges();
     }
     return output;
   }
@@ -7400,8 +7533,8 @@
       `;
     } else if (transcript.length) {
       body = renderTranscript(transcript);
-      if (busy) {
-        body += `<div class="thinking-row cx-thinking-row"><span class="spinner mini-spinner"></span><span>${esc(runtime?.statusText || "正在思考")}</span></div>`;
+      if (busy && !body.includes("cx-work-group status-working")) {
+        body += renderLiveWorkStatus(runtime);
       }
     } else {
       body = messages.map((message) => {
@@ -7416,9 +7549,7 @@
           </div>
         `;
       }).join("");
-      if (busy) {
-        body += `<div class="thinking-row cx-thinking-row"><span class="spinner mini-spinner"></span><span>${esc(runtime?.statusText || "正在思考")}</span></div>`;
-      }
+      if (busy) body += renderLiveWorkStatus(runtime);
     }
 
     return `
@@ -7512,6 +7643,17 @@
   }
 
   document.addEventListener("click", (event) => {
+    const disclosureSummary = event.target.closest?.("summary");
+    const disclosure = disclosureSummary?.parentElement;
+    if (disclosure instanceof HTMLDetailsElement) {
+      disclosure.dataset.userToggled = "1";
+      const activityKey = disclosure.dataset.activityKey || "";
+      queueMicrotask(() => {
+        if (activityKey && disclosure.isConnected) {
+          activityDisclosurePrefs.set(activityKey, disclosure.open);
+        }
+      });
+    }
     const target = event.target.closest("[data-action]");
     if (!target) {
       if (projectMenu || recentMenu || modelMenu || permissionMenu || envMenu || accountMenu || threadMenu || messageMenu) {
@@ -7646,6 +7788,29 @@
       case "openExternalURL":
         if (target.dataset.url) send("openExternalURL", { url: target.dataset.url });
         break;
+      case "openUrlPreview": {
+        const url = String(target.dataset.url || "").trim();
+        if (!/^https?:\/\//i.test(url)) break;
+        let parsed;
+        try { parsed = new URL(url); } catch (_) { break; }
+        const label = `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}${parsed.search}`.replace(/\/$/, "");
+        previewPanel = {
+          loading: false,
+          error: "",
+          path: url,
+          url,
+          root: "",
+          title: label || parsed.host,
+          kind: "site",
+          previewUrl: url,
+          extension: "url",
+        };
+        summaryPanelOpen = true;
+        persistSummaryPanelOpen();
+        render();
+        event.stopPropagation();
+        break;
+      }
       case "toggleTranscriptDetails":
         transcriptDetailsExpanded = !transcriptDetailsExpanded;
         render();
@@ -7709,6 +7874,10 @@
       case "toggleSummaryPanel":
         summaryPanelOpen = !summaryPanelOpen;
         persistSummaryPanelOpen();
+        render();
+        break;
+      case "toggleSummarySources":
+        summaryShowAllSources = !summaryShowAllSources;
         render();
         break;
       case "setRenderMode": {
@@ -9132,7 +9301,7 @@
     }
     if (!rightPanelResize) return;
     const maxWidth = Math.max(320, Math.min(720, Math.floor(window.innerWidth * 0.56)));
-    summaryPanelWidth = Math.max(280, Math.min(maxWidth, rightPanelResize.startWidth - (event.clientX - rightPanelResize.startX)));
+    summaryPanelWidth = Math.max(320, Math.min(maxWidth, rightPanelResize.startWidth - (event.clientX - rightPanelResize.startX)));
     const panel = document.querySelector(".right-panel");
     if (panel) panel.style.width = `${summaryPanelWidth}px`;
   });
@@ -9168,11 +9337,7 @@
     messageScrollPinnedToBottom = remaining <= 48;
   }, true);
 
-  document.addEventListener("toggle", (event) => {
-    const details = event.target;
-    if (!(details instanceof HTMLDetailsElement)) return;
-    details.dataset.userToggled = "1";
-  }, true);
+  document.addEventListener("visibilitychange", syncLiveDurationClock);
 
   const markManualMessageScroll = (event, allowPassiveTarget = true) => {
     const target = event.target instanceof Element ? event.target.closest(".messages-scroll") : null;

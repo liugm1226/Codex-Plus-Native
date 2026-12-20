@@ -384,6 +384,29 @@ struct CodexTokenUsageInfo: Equatable {
     }
 }
 
+enum CodexAutoCompactionPolicy {
+    /// Proactively compact once the remaining usable context reaches 30%.
+    /// This leaves enough room for the summarization turn and the next request.
+    static let remainingPercentThreshold = 30
+    static let retryCooldown: TimeInterval = 300
+
+    static func shouldCompact(
+        usage: CodexTokenUsageInfo,
+        isRunning: Bool,
+        isCompacting: Bool,
+        lastAttemptAt: Date?,
+        now: Date = Date()
+    ) -> Bool {
+        guard !isRunning, !isCompacting else { return false }
+        guard let window = usage.modelContextWindow, window > 12_000 else { return false }
+        guard usage.remainingPercent <= remainingPercentThreshold else { return false }
+        if let lastAttemptAt, now.timeIntervalSince(lastAttemptAt) < retryCooldown {
+            return false
+        }
+        return true
+    }
+}
+
 struct CodexThreadRuntimeInfo: Equatable {
     var threadID: String
     var isRunning = false

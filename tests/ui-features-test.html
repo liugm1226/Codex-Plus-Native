@@ -232,8 +232,8 @@
           return;
         }
         checks.defaultArtifact = document.querySelector(".messages-inner")?.classList.contains("artifact-mode") === true;
-        checks.hasPreviewOutputs = document.querySelectorAll(".summary-output-row").length >= 3;
-        checks.deduplicatedOutputs = document.querySelectorAll(".summary-output-row").length === 3;
+        checks.hasPreviewOutputs = document.querySelectorAll('.cx-summary-section[aria-label="输出内容"] .cx-summary-row').length >= 3;
+        checks.deduplicatedOutputs = document.querySelectorAll('.cx-summary-section[aria-label="输出内容"] .cx-summary-row').length === 3;
         checks.localImagesRendered = document.querySelectorAll(".md-local-image").length >= 1;
         checks.localLinksRendered = document.querySelectorAll(".md-local-link").length >= 1;
         checks.localLinkResolvedAbsolute = document.querySelector(".md-local-link")?.dataset.path === `${cwd}/STRADA.html`;
@@ -248,13 +248,15 @@
         checks.nativeComposerPresent = document.querySelector(".cx-composer-card") !== null &&
           document.querySelector("#composer-input") !== null;
 
-        document.querySelector('.right-panel [data-action="toggleTaskNode"]')?.click();
-        checks.taskNodeExpanded = document.querySelectorAll(".task-node-detail").length === 1;
-        document.querySelector('.right-panel [data-action="toggleTaskNode"]')?.click();
-        checks.taskNodeCollapsed = document.querySelectorAll(".task-node-detail").length === 0;
-        document.querySelector('[data-action="toggleTaskSection"]')?.click();
-        checks.taskSectionCollapsed = document.querySelectorAll(".task-timeline").length === 0;
-        document.querySelector('[data-action="toggleTaskSection"]')?.click();
+        checks.summaryUsesCodexSections = document.querySelector('.cx-summary-section[aria-label="输出内容"]') !== null &&
+          document.querySelector('.cx-summary-section[aria-label="来源"]') !== null &&
+          document.querySelector(".right-panel .task-panel-title")?.textContent === "摘要";
+        checks.legacySummaryCardsRemoved = document.querySelector(".context-card") === null &&
+          document.querySelector(".context-compact-btn") === null &&
+          document.querySelector(".task-node") === null &&
+          document.querySelector(".task-timeline") === null &&
+          !document.querySelector(".right-panel")?.textContent.includes("任务节点") &&
+          !document.querySelector(".right-panel")?.textContent.includes("压缩会话上下文");
 
         document.querySelector('[data-action="toggleSummaryPanel"]')?.click();
         checks.summaryCollapsed = document.querySelectorAll(".summary-panel-reopen").length === 1;

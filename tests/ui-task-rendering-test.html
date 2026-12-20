@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Plus Native Task Rendering Regression</title>
+    <link rel="stylesheet" href="../Resources/WebUI/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar"><div id="sidebar-top"></div><nav id="primary-nav"></nav><div id="sidebar-scroll"></div><div id="sidebar-footer"></div></aside>
+      <main id="main"><button id="sidebar-reopen" class="sidebar-reopen" data-action="toggleSidebar">侧栏</button><div id="banners"></div><div id="main-content"></div></main>
+    </div>
+    <div id="voice-root"></div><div id="modal-root"></div><div id="popover-root"></div><div id="toast-root"></div>
+    <pre id="result">RUNNING</pre>
+    <script src="../Resources/WebUI/app.js"></script>
+    <script>
+      (async () => {
+        const checks = {};
+        const diagnostics = {};
+        if (new URLSearchParams(location.search).has("visual")) document.getElementById("result").style.display = "none";
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const now = Math.floor(Date.now() / 1000);
+        const nowMs = Date.now();
+        const cwd = "/tmp/chatgpt-plus/task-render";
+        const thread = {
+          id: "task-render-thread",
+          title: "20261220-任务渲染回归",
+          preview: "验证运行中和完成后的原生任务可视化",
+          cwd,
+          projectId: "task-render-project",
+          createdAt: now - 300,
+          updatedAt: now,
+          shortId: "taskren",
+        };
+        const runningTranscript = [
+          {
+            id: "u1", type: "userMessage", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress",
+            content: [
+              { type: "text", text: "分析项目并汇报进度" },
+              { type: "localImage", path: `${cwd}/screen.png` },
+              { type: "file", path: `${cwd}/spec.md`, name: "spec.md" },
+              { type: "localImage", path: `${cwd}/wireframe.png` },
+              { type: "file", path: `${cwd}/notes.md`, name: "notes.md" },
+              { type: "file", path: `${cwd}/report.pdf`, name: "report.pdf" },
+            ],
+          },
+          {
+            id: "r1", type: "reasoning", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress", _streaming: true,
+            summary: ["检查仓库结构与测试"], content: [], status: "inProgress",
+          },
+          {
+            id: "c1", type: "commandExecution", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress", _streaming: true,
+            command: "mvn test", aggregatedOutput: "Running tests", status: "inProgress",
+          },
+          {
+            id: "m1", type: "agentMessage", phase: "commentary", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress", _streaming: true,
+            text: "**阶段结果**：核心测试已通过，服务地址是 http://127.0.0.1:15722/health。",
+          },
+          {
+            id: "f1", type: "fileChange", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress", status: "inProgress",
+            changes: [{ path: `${cwd}/demo.html`, kind: { type: "add" }, diff: "+<h1>Demo</h1>" }],
+          },
+          {
+            id: "c2", type: "commandExecution", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnStatus: "inProgress", _streaming: true,
+            command: "git diff --stat", aggregatedOutput: "", status: "inProgress",
+          },
+        ];
+        const completedTranscript = [
+          ...runningTranscript,
+          {
+            id: "m2", type: "agentMessage", phase: "final_answer", turnId: "turn-1", _turnId: "turn-1",
+            _turnStartedAtMs: nowMs - 65_000, _turnCompletedAtMs: nowMs - 5_000,
+            _turnDurationMs: 60_000, _turnStatus: "completed", _streaming: false,
+            text: "**任务完成**：项目分析和验证均已结束。",
+          },
+        ].map((item) => ({
+          ...item,
+          _turnStatus: "completed",
+          _streaming: false,
+          _turnCompletedAtMs: nowMs - 5_000,
+          _turnDurationMs: 60_000,
+        }));
+        const makeState = (completed = false) => ({
+          auth: {
+            isAuthenticated: true, name: "测试用户", email: "test@example.com", planType: "plus",
+            hasChatGPTPlanUsage: true, isSigningIn: false, isAddingAccount: false,
+            isSwitchingAccount: false, accounts: [], avatarUrl: "", avatarColorKey: "blue",
+          },
+          connection: {
+            isConnecting: false, isRefreshing: false, isRefreshingModels: false,
+            isLoadingThread: false, isBusy: !completed, isActiveThreadReady: true,
+            selectedThreadStateLabel: completed ? "本地会话已就绪" : "本地会话执行中",
+            codexHome: "/tmp/codex-home", selectedModelDisplayName: "GPT-6.3 Astra",
+            selectedReasoningEffort: "high", defaultWorkingDirectory: cwd,
+            preventSleepWhileRunning: false, taskCompletionNotificationsEnabled: true,
+            usesNativeChatGPTAuth: true,
+          },
+          permission: { mode: "ask", label: "请求批准", description: "", modes: [] },
+          rateLimit: { available: true, remainingPercent: 82, usedPercent: 18, planType: "plus" },
+          models: [{ slug: "gpt-6.3-astra", displayName: "GPT-6.3 Astra", supportedReasoningEfforts: ["high"], serviceTiers: [] }],
+          selectedModelSlug: "gpt-6.3-astra",
+          projects: [{ id: "task-render-project", name: "任务渲染", roots: [cwd], primaryRoot: cwd, position: 1 }],
+          selectedProjectID: "task-render-project",
+          threads: [thread],
+          threadGroups: [{ id: "project:task-render-project", title: "任务渲染", projectID: "task-render-project", isProject: true, roots: [cwd], threads: [thread] }],
+          selectedThreadID: thread.id,
+          selectedThread: thread,
+          conversationSummary: { preview: thread.preview, cwd, modelProvider: "openai", gitInfo: { branch: "main" } },
+          messages: [],
+          transcript: completed ? completedTranscript : runningTranscript,
+          mentionFiles: [], threadSearch: { results: [], isSearching: false, error: "" }, archivedThreads: [], hooks: [],
+          externalAgent: { items: [], connectors: [], isDetecting: false, isImporting: false, message: "", error: "" },
+          git: { path: "", output: "", isRefreshing: false, error: "" },
+          dot: { profileName: "", messages: [], error: "", isLoading: false, isSending: false, isLoaded: false },
+          capabilities: { skills: [], plugins: [], mcpServers: [], apps: [], isRefreshing: false, error: "", isPresented: false },
+          runtimes: [{
+            threadId: thread.id,
+            isRunning: !completed,
+            activeTurnId: completed ? null : "turn-1",
+            turnStartedAtMs: completed ? null : nowMs - 65_000,
+            statusText: completed ? "已完成" : "执行中",
+            terminalStatus: completed ? "completed" : "",
+            planSteps: [], taskNodes: [{ id: "legacy-node", kind: "command", title: "旧任务节点", detail: "should not render" }],
+            tokenUsage: { totalTokens: 37_300, outputTokens: 10_900, contextTokens: 37_300, modelContextWindow: 258_000, remainingPercent: 90 },
+            isCompacting: false, queueCount: 0, queuedMessages: [], lastError: "",
+          }],
+        });
+
+        window.__nativeUpdateState(makeState(false));
+        await wait(80);
+        if (new URLSearchParams(location.search).get("state") === "running") return;
+
+        const runningWork = document.querySelector(".cx-work-disclosure");
+        const commentary = document.querySelector(".message-row.cx-assistant.commentary");
+        const panel = document.querySelector(".right-panel");
+        checks.runningCommentaryVisible = commentary?.textContent.includes("阶段结果") === true;
+        checks.runningCommentaryOutsideWorkDetails = Boolean(commentary) && !commentary.closest(".cx-work-items");
+        checks.runningWorkOpen = runningWork?.open === true;
+        checks.runningWorkNativeLabel = runningWork?.querySelector(".cx-work-summary")?.textContent.includes("正在工作") === true;
+        checks.runningWorkHasNoCommandCount = !runningWork?.querySelector(".cx-work-summary")?.textContent.includes("条命令");
+        checks.noDuplicateRunningRow = document.querySelector(".cx-thinking-row") === null && document.querySelector(".cx-live-work-status") === null;
+        checks.liveDurationBound = Number(runningWork?.querySelector("[data-live-start-ms]")?.dataset.liveStartMs || 0) > 0;
+        checks.summaryNativeWidth = document.querySelector(".right-panel")?.style.width === "384px";
+        checks.summaryNativeSections = panel?.textContent.includes("输出内容") === true && panel?.textContent.includes("来源") === true;
+        checks.summaryOutputs = document.querySelectorAll('.cx-summary-section[aria-label="输出内容"] .cx-summary-row').length === 2;
+        checks.summaryOutputUrl = panel?.textContent.includes("127.0.0.1:15722/health") === true;
+        checks.summarySources = document.querySelectorAll('.cx-summary-section[aria-label="来源"] .cx-summary-row').length === 4;
+        document.querySelector('.right-panel [data-action="toggleSummarySources"]')?.click();
+        checks.summarySourcesShowAll = document.querySelectorAll('.cx-summary-section[aria-label="来源"] .cx-summary-row').length === 5 &&
+          document.querySelector('.right-panel [data-action="toggleSummarySources"]')?.textContent.includes("收起") === true;
+        document.querySelector('.right-panel [data-action="toggleSummarySources"]')?.click();
+        checks.noTaskNodesInSummary = document.querySelector(".task-node") === null && !panel?.textContent.includes("任务节点");
+        checks.noManualContextCompaction = document.querySelector(".context-card") === null &&
+          document.querySelector(".context-compact-btn") === null &&
+          !panel?.textContent.includes("剩余") &&
+          !panel?.textContent.includes("压缩会话上下文");
+        const liveLabelBefore = runningWork?.querySelector(".cx-live-duration")?.textContent || "";
+        await wait(1150);
+        const liveLabelAfter = document.querySelector(".cx-work-disclosure .cx-live-duration")?.textContent || "";
+        checks.liveDurationTicksWithoutStateUpdate = liveLabelAfter !== liveLabelBefore && liveLabelAfter.includes("正在工作");
+
+        document.querySelector('.cx-summary-row[data-action="openUrlPreview"]')?.click();
+        checks.urlPreviewOpensInWorkspace = document.querySelector("#preview-live-frame")?.src === "http://127.0.0.1:15722/health";
+        document.querySelector('[data-action="closePreview"]')?.click();
+        checks.summaryReturnsAfterPreview = document.querySelector(".cx-summary-body") !== null;
+
+        window.__nativeUpdateState(makeState(true));
+        await wait(80);
+        const completedWork = document.querySelector(".cx-work-disclosure");
+        const finalMessage = document.querySelector(".message-row.cx-assistant.final-answer");
+        checks.completedFinalVisible = finalMessage?.textContent.includes("任务完成") === true;
+        checks.completedWorkCollapsed = completedWork?.open === false;
+        checks.completedWorkNativeLabel = completedWork?.querySelector(".cx-work-summary")?.textContent.includes("已工作") === true;
+        checks.completedCommentaryFolded = document.querySelectorAll(".cx-work-items .message-row.cx-assistant.commentary").length === 1;
+        checks.completedWorkDetailsRetainActivity = completedWork?.querySelectorAll(".activity-cell, .message-row") .length >= 3;
+
+        const passed = Object.values(checks).every(Boolean);
+        document.getElementById("result").textContent = JSON.stringify({ passed, checks, diagnostics }, null, 2);
+      })().catch((error) => {
+        document.getElementById("result").textContent = JSON.stringify({ passed: false, error: String(error?.stack || error), checks: typeof checks === "undefined" ? {} : checks }, null, 2);
+      });
+    </script>
+  </body>
+</html>

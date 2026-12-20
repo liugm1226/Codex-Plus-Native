@@ -40,7 +40,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 
 ![新建会话](docs/images/01-new-chat.png)
 
-### 2. 完整工作区：会话、右侧摘要、上下文额度与任务面板
+### 2. 完整工作区：Codex 原生会话与右侧摘要
 
 ![完整工作区](docs/images/02-conversation-workspace.png)
 
@@ -59,7 +59,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 ## 项目状态
 
 - 平台：macOS 13+
-- 当前版本：`0.6.8 (32)`
+- 当前版本：`0.6.9 (33)`
 - 主要语言：Swift、JavaScript、HTML、CSS
 - 仓库内容：源码、资源、构建脚本、测试与脱敏预览页
 - 不包含：账号令牌、API Key、本机私钥、个人备份、已签名 `.app`、第三方签名工具二进制
@@ -70,6 +70,8 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 
 - 通过 Codex app-server 管理本地项目、会话与任务执行。
 - 会话运行中在列表右侧显示旋转状态环。
+- 运行中的 reasoning、工具调用与 commentary 按 Codex 原生活动流显示；最终回复到达后自动折叠过程活动并保留最终结果。
+- 上下文接近容量时由客户端自动提前调用 Codex 压缩流程，不显示百分比、任务节点或人工压缩按钮。
 - 执行完成未读显示蓝点，失败显示红点；未读数量同步到 Dock 数字角标。
 - 支持会话已读/未读切换、全部已读、完成通知及通知点击跳转。
 - 多账号隔离，凭据与登录态使用本机 macOS Keychain 保存。
@@ -77,7 +79,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 
 ### 桌面界面
 
-- 原生 Codex 风格侧栏、会话行、紧凑顶栏和右侧摘要面板。
+- 原生 Codex 风格侧栏、会话行、紧凑顶栏和 384px 右侧摘要面板；摘要仅保留“输出内容”和“来源”。
 - 项目/会话悬浮层、面板边框与原生中性色板对齐。
 - 侧栏竖线拖拽调宽，宽度持久化，双击恢复默认值。
 - 会话区统一使用 Codex 原生会话可视化规则，不再提供多余的模式切换；工具活动、执行中、完成、失败与停止状态均在同一阅读流中呈现。
@@ -228,6 +230,17 @@ swiftc -parse-as-library -swift-version 5 \
 
 预期输出包含 `"passed" : true`，并验证缺失技能复制、同名技能去重、已有文件保留与重复执行幂等。
 
+任务时间线与自动压缩策略自测：
+
+```bash
+swiftc -parse-as-library -swift-version 5 \
+  Sources/Core/CodexModels.swift \
+  tests/CodexTaskTimelineSelfTest.swift \
+  -o /tmp/codex-task-timeline-self-test
+
+/tmp/codex-task-timeline-self-test
+```
+
 ### Chrome 无头 UI 回归
 
 测试页均使用通用占位数据，不依赖个人账号或本机私人路径。
@@ -236,11 +249,15 @@ swiftc -parse-as-library -swift-version 5 \
 for name in \
   ui-native-window-chrome-test \
   ui-thread-status-indicators-test \
+  ui-task-rendering-test \
   ui-focus-composer-test \
   ui-alignment-test \
   ui-features-test \
   ui-output-input-test \
-  ui-notifications-sidebar-test
+  ui-notifications-sidebar-test \
+  ui-oauth-bridge-test \
+  ui-scroll-test \
+  ui-web-auth-retry-test
 do
   profile="$(mktemp -d /tmp/codex-plus-ui.XXXXXX)"
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
