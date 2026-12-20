@@ -7430,7 +7430,6 @@
               ${icons.chevronDown}
             </button>
             <span class="conversation-header-spacer"></span>
-            ${busy ? `<button class="conversation-header-action danger cx-header-action" data-action="interruptTurn" data-thread-id="${escAttr(thread.id)}" title="停止任务" aria-label="停止任务"><span class="cx-stop-square"></span></button>` : ""}
             <button class="conversation-header-action cx-header-action ${summaryPanelOpen ? "active" : ""}" data-action="toggleSummaryPanel" title="${summaryPanelOpen ? "收起摘要" : "展开摘要"}" aria-label="${summaryPanelOpen ? "收起摘要" : "展开摘要"}">${icons.panelRight}</button>
             <button class="conversation-header-action cx-header-action" data-action="openThreadMenu" data-thread-id="${escAttr(thread.id)}" data-header="1" title="会话操作" aria-label="会话操作">${icons.ellipsis}</button>
           </div>
@@ -7453,6 +7452,9 @@
     const ready = state.connection.isActiveThreadReady;
     const busy = state.connection.isBusy;
     const disabled = isConversation && !ready;
+    const activeThreadID = isConversation ? (state.selectedThreadID || state.selectedThread?.id || "") : "";
+    const activeRuntime = isConversation ? runtimeFor(activeThreadID) : null;
+    const running = isConversation && Boolean(busy || activeRuntime?.isRunning);
     const selectedProject = (state.projects || []).find((project) => project.id === state.selectedProjectID)
       || (state.projects || []).find((project) => project.id === state.selectedThread?.projectId);
     const projectName = selectedProject?.name || "本地工作区";
@@ -7465,6 +7467,11 @@
     const hasComposerContent = Boolean(composerDraft.trim() || composerAttachments.length);
     const primaryDisabled = disabled && hasComposerContent;
     const attachments = renderComposerAttachmentCards();
+    const primaryAction = running
+      ? `<button class="send-btn cx-send-btn cx-stop-btn" data-action="interruptTurn" data-thread-id="${escAttr(activeThreadID)}" title="停止任务" aria-label="停止任务" type="button"><span class="cx-stop-square" aria-hidden="true"></span></button>`
+      : (hasComposerContent
+        ? `<button class="send-btn cx-send-btn" data-action="sendPrompt" title="发送" aria-label="发送" ${primaryDisabled ? "disabled" : ""} type="button">${icons.send}</button>`
+        : `<button class="send-btn voice-primary-btn cx-voice-btn ${voicePresented ? "active" : ""}" data-action="toggleVoice" title="${voicePresented ? "结束语音对话" : "开始语音对话"}" aria-label="${voicePresented ? "结束语音对话" : "开始语音对话"}" ${isConversation && (!ready || running) ? "disabled" : ""} type="button">${voicePresented ? '<span class="voice-stop-square light"></span>' : icons.waveform}</button>`);
     return `
       <div class="composer-stack cx-composer-stack ${showEnvironmentBar ? "new-chat-composer" : "conversation-composer-stack"}">
         <div id="slash-menu-root">${shortcutMenuHtml()}</div>
@@ -7495,9 +7502,7 @@
                   <span class="model-speed-tooltip">选择推理强度 <kbd>⌃⇧M</kbd></span>
                 </button>
                 <button class="composer-icon-btn dictation-btn cx-composer-icon-btn ${dictationActive ? "active" : ""}" data-action="toggleDictation" title="${dictationActive ? "停止语音输入" : "语音输入"}" aria-label="${dictationActive ? "停止语音输入" : "语音输入"}">${icons.mic}</button>
-                ${hasComposerContent
-                  ? `<button class="send-btn cx-send-btn" data-action="sendPrompt" title="${busy ? "加入队列" : "发送"}" aria-label="${busy ? "加入队列" : "发送"}" ${primaryDisabled ? "disabled" : ""}>${icons.send}</button>`
-                  : `<button class="send-btn voice-primary-btn cx-voice-btn ${voicePresented ? "active" : ""}" data-action="toggleVoice" title="${voicePresented ? "结束语音对话" : "开始语音对话"}" aria-label="${voicePresented ? "结束语音对话" : "开始语音对话"}" ${isConversation && (!ready || busy) ? "disabled" : ""}>${voicePresented ? '<span class="voice-stop-square light"></span>' : icons.waveform}</button>`}
+                ${primaryAction}
               </div>
             </div>
           </div>

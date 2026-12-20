@@ -12838,10 +12838,11 @@ select:focus-visible {
 }
 
 .cx-stop-square {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
+  display: block;
   border-radius: 2px;
-  background: #ff6b62;
+  background: #2f2f2f;
 }
 
 .cx-conversation-body {
@@ -13337,6 +13338,19 @@ button.cx-attachment-thumb:hover {
 .cx-send-btn:hover,
 .cx-voice-btn:hover {
   background: #ffffff;
+}
+
+.cx-stop-btn {
+  background: #ededed;
+  color: #2f2f2f;
+}
+
+.cx-stop-btn:hover {
+  background: #ffffff;
+}
+
+.cx-stop-btn:active {
+  transform: scale(0.96);
 }
 
 .cx-send-btn:disabled,
