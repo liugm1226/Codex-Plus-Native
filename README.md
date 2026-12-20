@@ -5,6 +5,57 @@
 > [!IMPORTANT]
 > 本项目是独立开发的第三方实验客户端，**不是 OpenAI 官方产品**，也不包含 OpenAI、ChatGPT、Codex 或任何第三方的私有凭据。登录令牌仅保存在本机 macOS Keychain 中。
 
+## 核心亮点：ChatGPT 邮箱账号授权即可使用
+
+针对 Codex / CLI 登录 ChatGPT 官方账号时常见的“境外手机号 + 验证码”门槛，本项目提供客户端内 **ChatGPT 邮箱账号 OAuth 授权登录** 路径：
+
+- **无需在客户端内填写国外手机号，也无需等待境外短信验证码**。
+- 直接通过 ChatGPT 邮箱账号进入官方授权页登录并确认授权即可使用。
+- 授权成功后，客户端可调用该账号可用的 ChatGPT 最新大模型、套餐额度与 Codex 本地任务能力。
+- 登录凭据仅保存到本机 macOS Keychain，不写入源码仓库。
+- 支持多 ChatGPT 账号添加、切换与账号间会话隔离。
+
+> [!IMPORTANT]
+> **使用前提：目标 ChatGPT 账号必须已经购买并开通有效的付费会员（例如 ChatGPT Plus）。** 本项目不销售会员，也不能替代或绕过 ChatGPT 的付费订阅权益。
+
+### 关于会员开通与代充
+
+ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认证。如果无法自行完成该认证，可通过第三方代充服务为**自己的 ChatGPT 账号**开通会员；确认会员到账后，再回到 ChatGPT Plus 客户端使用邮箱账号 OAuth 授权登录。
+
+用户推荐的两个会员代充地址：
+
+1. [https://gpt100x.com/](https://gpt100x.com/)
+2. [https://ai66.org/](https://ai66.org/)
+
+> [!WARNING]
+> 上述代充网站为第三方服务，与本项目及 OpenAI 无隶属、代理或担保关系。使用前请自行核实资质、价格、退款与账号安全条款；仅在官方 ChatGPT 页面完成邮箱/OAuth 登录，**不要向任何第三方提供 ChatGPT 密码、OAuth Token、Cookie 或短信验证码**。因第三方服务产生的费用、账号或合规风险由用户自行判断和承担。
+
+完整登录、会员准备、安装与日常使用步骤见：[安装与使用手册](docs/INSTALL_AND_USAGE.md)。
+
+## 核心亮点截图
+
+以下截图均来自仓库内脱敏预览与测试夹具，不包含真实账号、邮箱或私人项目。
+
+### 1. 新建会话：紧凑环境横条与原生模型/权限控制
+
+![新建会话](docs/images/01-new-chat.png)
+
+### 2. 完整工作区：会话、右侧摘要、上下文额度与任务面板
+
+![完整工作区](docs/images/02-conversation-workspace.png)
+
+### 3. 产物式可视化：本地文件与 Markdown 预览
+
+![产物式可视化](docs/images/03-artifact-preview.png)
+
+### 4. 终端渲染：Codex CLI 风格活动与命令输出
+
+![终端渲染](docs/images/04-terminal-rendering.png)
+
+### 5. 会话状态提醒：执行中、完成未读、失败与 Dock 角标
+
+![会话状态提醒](docs/images/05-session-status.png)
+
 ## 项目状态
 
 - 平台：macOS 13+
@@ -84,6 +135,8 @@ AppKit Main Window
 - `rcodesign`：本地自签名构建所需，**不随仓库分发**
 
 ## 快速开始
+
+> 面向普通用户的完整安装、会员准备、登录和日常操作说明请先阅读：[安装与使用手册](docs/INSTALL_AND_USAGE.md)。
 
 ### 1. 生成本机签名身份
 
