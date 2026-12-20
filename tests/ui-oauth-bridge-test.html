@@ -145,6 +145,21 @@
         checks.currentProviderBadge = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth"]')?.textContent.includes("CC Switch 当前") === true;
         checks.providerRows = document.querySelectorAll(".oauth-bridge-provider-row").length === 3;
         checks.officialSwitchDisabled = document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-provider-id="codex-official"]')?.disabled === true;
+        const refreshButton = document.querySelector('.oauth-bridge-page .native-route-header-actions [data-action="oauthBridgeRefresh"]');
+        const overviewAddButton = document.querySelector('.oauth-bridge-overview-actions [data-action="oauthBridgeAdd"]');
+        checks.compactButtonsSingleLine = [refreshButton, overviewAddButton].every((button) => {
+          if (!button) return false;
+          const style = getComputedStyle(button);
+          const svg = button.querySelector("svg");
+          const label = button.querySelector("span");
+          if (!svg || !label || !["flex", "inline-flex"].includes(style.display) || style.whiteSpace !== "nowrap") return false;
+          const buttonRect = button.getBoundingClientRect();
+          const iconRect = svg.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
+          return Math.abs((iconRect.top + iconRect.bottom) / 2 - (buttonRect.top + buttonRect.bottom) / 2) <= 2
+            && Math.abs((labelRect.top + labelRect.bottom) / 2 - (buttonRect.top + buttonRect.bottom) / 2) <= 2
+            && labelRect.left >= iconRect.right - 1;
+        });
 
         document.querySelector('[data-action="oauthBridgeStopService"][data-service-id="chatgpt-plus-oauth"]')?.click();
         document.querySelector('[data-action="oauthBridgeStartService"][data-service-id="oauth-bridge-secondary"]')?.click();

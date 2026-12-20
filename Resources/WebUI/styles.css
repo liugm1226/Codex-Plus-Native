@@ -11546,14 +11546,27 @@ select:focus-visible {
 .oauth-bridge-page .primary-btn.compact {
   min-height: 32px;
   padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   gap: 6px;
   border-radius: 9px;
   font-size: 12px;
   line-height: 16px;
+  white-space: nowrap;
 }
 
-.oauth-bridge-page .ghost-btn.compact svg,
-.oauth-bridge-page .primary-btn.compact svg {
+.oauth-bridge-page .ghost-btn.compact > svg,
+.oauth-bridge-page .primary-btn.compact > svg,
+.oauth-bridge-page .ghost-btn.compact > span,
+.oauth-bridge-page .primary-btn.compact > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.oauth-bridge-page .ghost-btn.compact > svg,
+.oauth-bridge-page .primary-btn.compact > svg {
   width: 14px;
   height: 14px;
 }
