@@ -318,6 +318,27 @@ struct WeeklyRateLimitInfo: Equatable {
     )
 }
 
+extension WeeklyRateLimitInfo {
+    /// Returns when the app should automatically re-read account availability.
+    /// A future window reset is preferred; an exhausted window without a reset
+    /// timestamp falls back to a short retry.
+    func nextRecoveryRefreshDelay(now: TimeInterval = Date().timeIntervalSince1970) -> TimeInterval? {
+        let windows = [primaryWindow, secondaryWindow].compactMap { $0 }
+        guard !windows.isEmpty else { return nil }
+        let futureResets = windows
+            .compactMap { $0.resetsAt }
+            .map(Double.init)
+            .filter { $0 > now }
+        if let nextReset = futureResets.min() {
+            return max(1, nextReset - now + 2)
+        }
+        if windows.contains(where: { $0.usedPercent >= 100 }) {
+            return 30
+        }
+        return nil
+    }
+}
+
 struct CodexVoiceOptionInfo: Identifiable, Hashable {
     let voice: String
     let name: String

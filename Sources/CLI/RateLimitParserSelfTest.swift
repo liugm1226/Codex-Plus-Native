@@ -60,6 +60,25 @@ struct RateLimitParserSelfTest {
         precondition(wham.secondaryWindow?.windowDurationMins == 10_080)
         precondition(wham.remainingPercent == 94)
         precondition(wham.creditsBalance == "0")
+
+        let now = Date().timeIntervalSince1970
+        var exhausted = WeeklyRateLimitInfo.unknown
+        exhausted.available = true
+        exhausted.primaryWindow = CodexRateLimitWindowInfo(usedPercent: 100, windowDurationMins: 300, resetsAt: Int(now + 3600))
+        exhausted.secondaryWindow = CodexRateLimitWindowInfo(usedPercent: 20, windowDurationMins: 10_080, resetsAt: Int(now + 86_400))
+        let resetDelay = exhausted.nextRecoveryRefreshDelay(now: now)
+        precondition(resetDelay != nil && resetDelay! >= 3595 && resetDelay! <= 3610)
+
+        var unknownReset = WeeklyRateLimitInfo.unknown
+        unknownReset.available = true
+        unknownReset.primaryWindow = CodexRateLimitWindowInfo(usedPercent: 100, windowDurationMins: 300, resetsAt: nil)
+        precondition(unknownReset.nextRecoveryRefreshDelay(now: now) == 30)
+
+        var healthy = WeeklyRateLimitInfo.unknown
+        healthy.available = true
+        healthy.primaryWindow = CodexRateLimitWindowInfo(usedPercent: 25, windowDurationMins: 300, resetsAt: Int(now + 120))
+        let healthyDelay = healthy.nextRecoveryRefreshDelay(now: now)
+        precondition(healthyDelay != nil && healthyDelay! >= 115 && healthyDelay! <= 130)
         print("RateLimitParserSelfTest: PASS")
     }
 }

@@ -122,6 +122,7 @@ final class AppModel: ObservableObject {
     private var activeChatGPTAccountID: String?
     private var activeUsesNativeChatGPTAuth = false
     private var tokenRefreshTimer: Timer?
+    private var rateLimitRecoveryTimer: Timer?
     private var tokenRefreshRetryCount = 0
     private var sessionIdentityInFlight = Set<String>()
     private var mentionSearchGeneration = 0
@@ -1333,6 +1334,7 @@ final class AppModel: ObservableObject {
         configuredReasoningEffort = nil
         configuredServiceTier = nil
         permissionProfiles = []
+        clearRateLimitRecoveryTimer()
         rateLimitInfo = .unknown
         skills = []
         plugins = []
@@ -1407,6 +1409,7 @@ final class AppModel: ObservableObject {
         authStatusText = "ChatGPT 登录已失效，请重新使用 ChatGPT 账号登录。"
         authPlanType = ""
         nativeAuthStatusText = "登录会话已失效，需要重新授权 ChatGPT 套餐"
+        clearRateLimitRecoveryTimer()
         rateLimitInfo = .unknown
         voiceOptions = []
         voiceSelected = ""
@@ -1682,6 +1685,7 @@ final class AppModel: ObservableObject {
     func refreshRateLimits() {
         guard !isRefreshingRateLimit else { return }
         guard let connection = authManager.currentConnection() else {
+            clearRateLimitRecoveryTimer()
             rateLimitInfo = WeeklyRateLimitInfo.unknown
             rateLimitInfo.error = "请先登录 ChatGPT Plus 账号"
             return
@@ -1743,6 +1747,29 @@ final class AppModel: ObservableObject {
         rateLimitInfo = snapshot
         if !snapshot.planType.isEmpty {
             authPlanType = snapshot.planType
+        }
+        scheduleRateLimitRecoveryRefresh(for: snapshot)
+    }
+
+    private func clearRateLimitRecoveryTimer() {
+        rateLimitRecoveryTimer?.invalidate()
+        rateLimitRecoveryTimer = nil
+    }
+
+    private func scheduleRateLimitRecoveryRefresh(for snapshot: WeeklyRateLimitInfo) {
+        clearRateLimitRecoveryTimer()
+        guard let delay = snapshot.nextRecoveryRefreshDelay() else { return }
+        let interval = min(max(1, delay), 24 * 60 * 60)
+        rateLimitRecoveryTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.rateLimitRecoveryTimer = nil
+                self.refreshRateLimits()
+                // Bridge services cache their own OAuth session. Refresh them at
+                // the same reset boundary so consumers see recovered quota
+                // without requiring logout and reauthorization.
+                self.oauthBridgeManager.refreshRunningSessions()
+            }
         }
     }
 
