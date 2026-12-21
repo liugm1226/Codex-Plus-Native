@@ -2002,20 +2002,13 @@ final class OAuthBridgeManager {
             )
             try writeCCSwitchCurrentProvider(targetProviderId, appType: normalizedAppType)
             try startCCSwitch()
-            let ready: Bool
-            if normalizedAppType == "codex" {
-                ready = try waitForCCSwitch(
-                    providerID: targetProviderId,
-                    port: try readCCSwitchProxyPort(),
-                    timeout: 25
-                )
-            } else {
-                ready = waitForCCSwitchState(
-                    appType: normalizedAppType,
-                    providerID: targetProviderId,
-                    timeout: 25
-                )
-            }
+            let proxyPort = normalizedAppType == "codex" ? try readCCSwitchProxyPort() : nil
+            let ready = waitForCCSwitchState(
+                appType: normalizedAppType,
+                providerID: targetProviderId,
+                proxyPort: proxyPort,
+                timeout: 25
+            )
             guard ready else {
                 throw OAuthBridgeError("CC Switch 已启动，但未切换到目标供应商")
             }
@@ -2038,16 +2031,30 @@ final class OAuthBridgeManager {
             guard let finalTarget = finalProviders.first(where: { $0.id == targetProviderId }), finalTarget.isCurrent else {
                 throw OAuthBridgeError("供应商切换后数据库状态校验失败")
             }
+            let finalSettings = readCCSwitchSettings()
+            let finalCurrentProviderID = effectiveCCSwitchCurrentProviderID(
+                appType: normalizedAppType,
+                records: finalProviders,
+                settings: finalSettings
+            )
+            guard finalCurrentProviderID == targetProviderId else {
+                throw OAuthBridgeError("供应商切换后当前项校验失败")
+            }
             if normalizedAppType == "codex" {
                 let proxyStatus = readCCSwitchProxyStatus(port: try readCCSwitchProxyPort())
-                guard proxyStatus.running, proxyStatus.currentProviderId == targetProviderId else {
-                    throw OAuthBridgeError("供应商切换后代理状态校验失败：\(proxyStatus.currentProviderId)")
+                // `/status.current_provider_id` 是最近请求遥测，启动后会滞后到下一次请求。
+                // 这里只确认代理服务在线；实际目标由数据库和 settings.json 的当前项决定。
+                guard proxyStatus.running else {
+                    throw OAuthBridgeError("供应商切换后 CC Switch 代理未运行")
                 }
             }
         } catch {
-            try? restoreCCSwitchBackup(backup, appType: normalizedAppType, previousProviderID: previousProviderID)
-            if wasRunning {
-                try? startCCSwitch()
+            do {
+                try restoreCCSwitchBackup(backup, appType: normalizedAppType, previousProviderID: previousProviderID)
+            } catch {
+                if wasRunning {
+                    try? startCCSwitch()
+                }
             }
             throw error
         }
@@ -2080,34 +2087,57 @@ final class OAuthBridgeManager {
         }
     }
 
-    private func waitForCCSwitch(providerID: String, port: Int, timeout: TimeInterval) throws -> Bool {
+    private func waitForCCSwitchState(
+        appType: String,
+        providerID: String,
+        proxyPort: Int? = nil,
+        timeout: TimeInterval
+    ) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
+        var matchedSince: Date?
         while Date() < deadline {
-            let status = readCCSwitchProxyStatus(port: port)
-            if status.running && status.currentProviderId == providerID {
-                return true
+            if !Self.processIDs(named: "cc-switch").isEmpty,
+               let records = try? loadCCSwitchProviders(appType: appType) {
+                let settings = readCCSwitchSettings()
+                let settingKey = Self.ccSwitchAppByType[appType]?.currentProviderSettingKey
+                let persistedSettingID = settingKey.flatMap { settings[$0] as? String }
+                let proxyReady: Bool? = proxyPort.map { readCCSwitchProxyStatus(port: $0).running }
+                let persisted = Self.ccSwitchSelectionIsPersisted(
+                    databaseCurrentProviderID: records.first(where: { $0.isCurrent })?.id,
+                    settingsCurrentProviderID: persistedSettingID,
+                    targetProviderID: providerID,
+                    proxyRunning: proxyReady
+                )
+                if persisted {
+                    if matchedSince == nil { matchedSince = Date() }
+                    if let matchedSince, Date().timeIntervalSince(matchedSince) >= 0.75 {
+                        return true
+                    }
+                } else {
+                    matchedSince = nil
+                }
             }
             Thread.sleep(forTimeInterval: 0.25)
         }
         return false
     }
 
-    private func waitForCCSwitchState(appType: String, providerID: String, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !Self.processIDs(named: "cc-switch").isEmpty,
-               let records = try? loadCCSwitchProviders(appType: appType) {
-                let settings = readCCSwitchSettings()
-                let current = effectiveCCSwitchCurrentProviderID(
-                    appType: appType,
-                    records: records,
-                    settings: settings
-                )
-                if current == providerID { return true }
-            }
-            Thread.sleep(forTimeInterval: 0.25)
+    /// 判断 CC Switch 是否已经把目标供应商持久化为当前项。
+    ///
+    /// `/status.current_provider_id` 表示最近一次真实代理请求使用过的供应商，启动后可能长期停留在旧值；
+    /// 切换完成必须同时满足数据库 `is_current` 与 `settings.json` 当前项，代理应用还需确认监听可用。
+    static func ccSwitchSelectionIsPersisted(
+        databaseCurrentProviderID: String?,
+        settingsCurrentProviderID: String?,
+        targetProviderID: String,
+        proxyRunning: Bool?
+    ) -> Bool {
+        guard databaseCurrentProviderID == targetProviderID,
+              settingsCurrentProviderID == targetProviderID else {
+            return false
         }
-        return false
+        if let proxyRunning, !proxyRunning { return false }
+        return true
     }
 
     private struct CCSwitchBackup {
@@ -2180,11 +2210,13 @@ final class OAuthBridgeManager {
         }
         try startCCSwitch()
         if !previousProviderID.isEmpty {
-            if appType == "codex" {
-                _ = try? waitForCCSwitch(providerID: previousProviderID, port: try readCCSwitchProxyPort(), timeout: 15)
-            } else {
-                _ = waitForCCSwitchState(appType: appType, providerID: previousProviderID, timeout: 15)
-            }
+            let proxyPort = appType == "codex" ? try? readCCSwitchProxyPort() : nil
+            _ = waitForCCSwitchState(
+                appType: appType,
+                providerID: previousProviderID,
+                proxyPort: proxyPort,
+                timeout: 15
+            )
         }
     }
 

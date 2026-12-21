@@ -161,6 +161,15 @@
           providers: apps.flatMap((app) => app.providers),
           log: null,
         };
+        const appsWithCurrent = (appType, providerId, providerName) => apps.map((app) => {
+          if (app.appType !== appType) return app;
+          return {
+            ...app,
+            currentProviderId: providerId,
+            currentProviderName: providerName,
+            providers: app.providers.map((item) => ({ ...item, isCurrent: item.id === providerId })),
+          };
+        });
         const makeState = (bridgePatch = {}) => ({
           auth: {
             isAuthenticated: true,
@@ -211,6 +220,16 @@
 
         document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-app-type="codex"][data-provider-id="bridge-main"]')?.click();
         checks.codexSwitchSent = sent.some((message) => message.action === "oauthBridgeSwitchProvider" && message.payload?.appType === "codex" && message.payload?.providerId === "bridge-main" && message.payload?.forceRestart === false);
+        const switchedApps = appsWithCurrent("codex", "bridge-main", "ChatGPT Plus OAuth");
+        window.__nativeUpdateState(makeState({ apps: switchedApps, providers: switchedApps.flatMap((app) => app.providers) }));
+        await wait(30);
+        checks.plusUpdatesCurrentAfterSwitch = document.querySelector('.oauth-bridge-app-panel[data-app-type="codex"]')?.textContent.includes("当前供应商：ChatGPT Plus OAuth") === true &&
+          document.querySelector('.oauth-bridge-provider-row[data-provider-id="bridge-main"]')?.textContent.includes("当前供应商") === true;
+        document.querySelector('[data-action="oauthBridgeRefresh"]')?.click();
+        await wait(30);
+        checks.refreshKeepsSwitchedCurrent = document.querySelector('.oauth-bridge-app-panel[data-app-type="codex"]')?.textContent.includes("当前供应商：ChatGPT Plus OAuth") === true;
+        window.__nativeUpdateState(makeState());
+        await wait(30);
 
         document.querySelector('.oauth-bridge-app-tab[data-app-type="claude-desktop"]')?.click();
         await wait(30);

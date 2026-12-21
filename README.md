@@ -241,6 +241,18 @@ swiftc -parse-as-library -swift-version 5 \
 /tmp/codex-task-timeline-self-test
 ```
 
+OAuth 桥接供应商切换持久化自测：
+
+```bash
+swiftc -parse-as-library -swift-version 5 \
+  Sources/App/SIWCSupport.swift \
+  Sources/App/OAuthBridgeManager.swift \
+  tests/OAuthBridgeSwitchPersistenceSelfTest.swift \
+  -o /tmp/oauth-bridge-switch-persistence-self-test
+
+/tmp/oauth-bridge-switch-persistence-self-test
+```
+
 ### Chrome 无头 UI 回归
 
 测试页均使用通用占位数据，不依赖个人账号或本机私人路径。
