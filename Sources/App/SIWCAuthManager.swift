@@ -16,24 +16,24 @@ final class SIWCAuthManager {
     private let verifier = SIWCJWTVerifier()
     private let workQueue = DispatchQueue(label: "local.chatgpt.plus.siwc.auth")
     private let stateLock = NSLock()
-    private let registrationStore = SIWCRegistrationStore()
     private var credentialStore: SIWCCredentialStore?
     private var callbackServer: SIWCLoopbackCallbackServer?
     private var signingIn = false
 
-    private let authorizationEndpoint = URL(string: "https://auth.openai.com/api/accounts/authorize")!
-    private let tokenEndpoint = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
-    private let revocationEndpoint = URL(string: "https://auth.openai.com/api/accounts/oauth/revoke")!
-    private let resource = "https://api.openai.com/v1"
-    private let requestedScopes = [
+    private static let authorizationEndpoint = URL(string: "https://auth.openai.com/oauth/authorize")!
+    static let officialScopes = [
         "openid",
         "profile",
         "email",
         "offline_access",
-        "resource.invoke",
-        "chatgpt.tokens.use.direct",
+        "api.connectors.read",
+        "api.connectors.invoke",
     ]
-    private let appName = "ChatGPT Plus"
+    private let officialTokenEndpoint = URL(string: "https://auth.openai.com/oauth/token")!
+    private let legacyTokenEndpoint = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
+    private let officialRevocationEndpoint = URL(string: "https://auth.openai.com/oauth/revoke")!
+    private let legacyRevocationEndpoint = URL(string: "https://auth.openai.com/api/accounts/oauth/revoke")!
+    private let legacyResource = "https://api.openai.com/v1"
 
     init() {
         var loaded = try? SIWCKeychainStore.loadStore()
@@ -47,10 +47,6 @@ final class SIWCAuthManager {
             loaded = store
         }
         credentialStore = loaded
-        if let active = loaded?.activeConnection,
-           SIWCOAuthRegistrationPolicy.isValidClientID(active.clientId) {
-            try? registrationStore.save(clientID: active.clientId, hostID: active.hostId)
-        }
     }
 
     var isSignedIn: Bool {
@@ -227,49 +223,18 @@ final class SIWCAuthManager {
             return
         }
 
-        let existingClientID = existing.flatMap { connection -> String? in
-            SIWCOAuthRegistrationPolicy.isValidClientID(connection.clientId) ? connection.clientId : nil
-        }
-        if let existingClientID {
-            try? registrationStore.save(clientID: existingClientID, hostID: hostID)
-        }
-        let storedClientID = registrationStore.load(expectedHostID: hostID)?.clientId
-        let registeredClientID = existingClientID ?? storedClientID
-
         let state = SIWCRandom.value()
-        let nonce = SIWCRandom.value()
         let verifierValue = SIWCRandom.value(byteCount: 48)
         let challengeData = Data(SHA256.hash(data: Data(verifierValue.utf8)))
         let challenge = SIWCBase64URL.encode(challengeData)
+        let addAccount = existing != nil && !activateOnSuccess
 
-        var components = URLComponents(url: authorizationEndpoint, resolvingAgainstBaseURL: false)
-        var queryItems: [URLQueryItem] = [
-            URLQueryItem(name: "client_id", value: registeredClientID ?? SIWCOAuthRegistrationPolicy.placeholderClientID),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "redirect_uri", value: redirectURL.absoluteString),
-            URLQueryItem(name: "scope", value: requestedScopes.joined(separator: " ")),
-            URLQueryItem(name: "resource", value: resource),
-            URLQueryItem(name: "state", value: state),
-            URLQueryItem(name: "nonce", value: nonce),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "ext_agent_host_id", value: hostID),
-            URLQueryItem(name: "id_token_add_organizations", value: "true"),
-        ]
-
-        if let existing, activateOnSuccess {
-            if !existing.idToken.isEmpty {
-                queryItems.append(URLQueryItem(name: "id_token_hint", value: existing.idToken))
-            }
-            if let email = existing.email, !email.isEmpty {
-                queryItems.append(URLQueryItem(name: "login_hint", value: email))
-            }
-        } else if registeredClientID == nil {
-            queryItems.append(URLQueryItem(name: "agent_name_hint", value: appName))
-        }
-        components?.queryItems = queryItems
-
-        guard let authorizationURL = components?.url else {
+        guard let authorizationURL = Self.buildAuthorizationURL(
+            redirectURL: redirectURL,
+            state: state,
+            codeChallenge: challenge,
+            promptSelectAccount: addAccount
+        ) else {
             server.cancel()
             signingIn = false
             callbackServer = nil
@@ -288,10 +253,8 @@ final class SIWCAuthManager {
                 self.handleCallback(
                     callback,
                     expectedState: state,
-                    expectedNonce: nonce,
                     codeVerifier: verifierValue,
                     redirectURI: redirectURL.absoluteString,
-                    expectedClientID: registeredClientID,
                     hostID: hostID,
                     activateOnSuccess: activateOnSuccess,
                     completion: completion
@@ -302,13 +265,42 @@ final class SIWCAuthManager {
         openBrowser(authorizationURL)
     }
 
+    /// Builds the current first-party Codex simplified authorization URL.
+    /// Kept internal for deterministic self-tests without opening a browser.
+    static func buildAuthorizationURL(
+        redirectURL: URL,
+        state: String,
+        codeChallenge: String,
+        promptSelectAccount: Bool = false
+    ) -> URL? {
+        guard var components = URLComponents(
+            url: Self.authorizationEndpoint,
+            resolvingAgainstBaseURL: false
+        ) else { return nil }
+        var items = [
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "client_id", value: SIWCOAuthRegistrationPolicy.officialClientID),
+            URLQueryItem(name: "redirect_uri", value: redirectURL.absoluteString),
+            URLQueryItem(name: "code_challenge", value: codeChallenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "scope", value: Self.officialScopes.joined(separator: " ")),
+            URLQueryItem(name: "id_token_add_organizations", value: "true"),
+            URLQueryItem(name: "codex_cli_simplified_flow", value: "true"),
+            URLQueryItem(name: "originator", value: SIWCOAuthRegistrationPolicy.officialOriginator),
+        ]
+        if promptSelectAccount {
+            items.append(URLQueryItem(name: "prompt", value: "select_account"))
+        }
+        components.queryItems = items
+        return components.url
+    }
+
     private func handleCallback(
         _ callback: [String: String],
         expectedState: String,
-        expectedNonce: String,
         codeVerifier: String,
         redirectURI: String,
-        expectedClientID: String?,
         hostID: String,
         activateOnSuccess: Bool,
         completion: @escaping (Result<SIWCConnection, Error>) -> Void
@@ -336,31 +328,13 @@ final class SIWCAuthManager {
             return
         }
 
-        let callbackClientID = callback["client_id"]?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let expectedClientID,
-           let callbackClientID,
+        let issuedClientID = SIWCOAuthRegistrationPolicy.officialClientID
+        if let callbackClientID = callback["client_id"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !callbackClientID.isEmpty,
-           callbackClientID != expectedClientID {
+           callbackClientID != issuedClientID {
             signingIn = false
             callbackServer = nil
-            completion(.failure(SIWCError("ChatGPT 登录返回了不同的客户端注册 ID，已拒绝覆盖现有连接", code: "client_id_mismatch")))
-            return
-        }
-
-        let issuedClientID = expectedClientID ?? callbackClientID
-        guard let issuedClientID, SIWCOAuthRegistrationPolicy.isValidClientID(issuedClientID) else {
-            signingIn = false
-            callbackServer = nil
-            completion(.failure(SIWCError("ChatGPT 首次注册未返回有效的 client_id", code: "missing_client_id")))
-            return
-        }
-
-        do {
-            try registrationStore.save(clientID: issuedClientID, hostID: hostID)
-        } catch {
-            signingIn = false
-            callbackServer = nil
-            completion(.failure(error))
+            completion(.failure(SIWCError("ChatGPT 登录返回了不同的 client_id，已拒绝覆盖现有连接", code: "client_id_mismatch")))
             return
         }
 
@@ -373,9 +347,8 @@ final class SIWCAuthManager {
                     ("code", code),
                     ("code_verifier", codeVerifier),
                     ("redirect_uri", redirectURI),
-                    ("resource", self.resource),
                 ])
-                var request = URLRequest(url: self.tokenEndpoint)
+                var request = URLRequest(url: self.officialTokenEndpoint)
                 request.httpMethod = "POST"
                 request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -392,7 +365,7 @@ final class SIWCAuthManager {
                 let claims = try self.verifier.verify(
                     idToken: idToken,
                     expectedClientId: issuedClientID,
-                    expectedNonce: expectedNonce
+                    expectedNonce: nil
                 )
                 let accessClaims = SIWCJWTAuthClaims.parse(token.accessToken)
                 var accountID = accessClaims.accountId ?? claims.chatgptAccountId
@@ -529,9 +502,6 @@ final class SIWCAuthManager {
             return current
         }
         guard !current.refreshToken.isEmpty else {
-            if SIWCOAuthRegistrationPolicy.isValidClientID(current.clientId) {
-                try? registrationStore.save(clientID: current.clientId, hostID: current.hostId)
-            }
             if removeIfInvalidated {
                 _ = try? SIWCKeychainStore.removeActiveAccount()
                 refreshAccountSummaries()
@@ -539,13 +509,17 @@ final class SIWCAuthManager {
             throw SIWCError("ChatGPT 登录会话已失效，请重新登录。", code: "session_invalidated")
         }
 
-        let body = formEncoded([
+        var refreshPairs: [(String, String)] = [
             ("grant_type", "refresh_token"),
             ("client_id", current.clientId),
             ("refresh_token", current.refreshToken),
-            ("resource", resource),
-        ])
-        var request = URLRequest(url: tokenEndpoint)
+        ]
+        let usesOfficialClient = current.clientId == SIWCOAuthRegistrationPolicy.officialClientID
+        if !usesOfficialClient {
+            refreshPairs.append(("resource", legacyResource))
+        }
+        let body = formEncoded(refreshPairs)
+        var request = URLRequest(url: usesOfficialClient ? officialTokenEndpoint : legacyTokenEndpoint)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -556,9 +530,6 @@ final class SIWCAuthManager {
             let error = httpError(data: data, response: response, fallback: "刷新 ChatGPT 访问令牌失败")
             if error.isSessionInvalidated {
                 // The OAuth grant is permanently invalid. Never keep retrying a dead refresh token.
-                if SIWCOAuthRegistrationPolicy.isValidClientID(current.clientId) {
-                    try? registrationStore.save(clientID: current.clientId, hostID: current.hostId)
-                }
                 if removeIfInvalidated {
                     _ = try? SIWCKeychainStore.removeActiveAccount()
                     refreshAccountSummaries()
@@ -720,15 +691,24 @@ final class SIWCAuthManager {
             var revocationError: Error?
 
             if let current, !current.refreshToken.isEmpty {
-                let body = self.formEncoded([
-                    ("token", current.refreshToken),
-                    ("token_type_hint", "refresh_token"),
-                    ("client_id", current.clientId),
-                ])
-                var request = URLRequest(url: self.revocationEndpoint)
+                let usesOfficialClient = current.clientId == SIWCOAuthRegistrationPolicy.officialClientID
+                var request = URLRequest(url: usesOfficialClient ? self.officialRevocationEndpoint : self.legacyRevocationEndpoint)
                 request.httpMethod = "POST"
-                request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-                request.httpBody = body
+                if usesOfficialClient {
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+                        "token": current.refreshToken,
+                        "token_type_hint": "refresh_token",
+                        "client_id": current.clientId,
+                    ])
+                } else {
+                    request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = self.formEncoded([
+                        ("token", current.refreshToken),
+                        ("token_type_hint", "refresh_token"),
+                        ("client_id", current.clientId),
+                    ])
+                }
                 do {
                     let (data, response) = try SIWCHTTP.perform(request)
                     if response.statusCode != 200 && response.statusCode != 204 {
@@ -740,9 +720,6 @@ final class SIWCAuthManager {
             }
 
             do {
-                if let current, SIWCOAuthRegistrationPolicy.isValidClientID(current.clientId) {
-                    try? registrationStore.save(clientID: current.clientId, hostID: current.hostId)
-                }
                 let next = try SIWCKeychainStore.removeActiveAccount()
                 self.refreshAccountSummaries()
                 DispatchQueue.main.async {

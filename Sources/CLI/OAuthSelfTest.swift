@@ -95,12 +95,60 @@ struct OAuthSelfTest {
             guard !SIWCOAuthRegistrationPolicy.isValidClientID("dynamic_agent_client") else {
                 throw SIWCError("OAuth 动态注册占位值未被拒绝", code: "placeholder_client_id_accepted")
             }
+            guard SIWCOAuthRegistrationPolicy.isValidClientID(SIWCOAuthRegistrationPolicy.officialClientID),
+                  SIWCOAuthRegistrationPolicy.officialClientID == "app_EMoamEEZ73f0CkXaXp7hrann" else {
+                throw SIWCError("官方 Codex OAuth client_id 无效", code: "official_client_id_invalid")
+            }
+            let challenge = "test-code-challenge"
+            guard let authorizationURL = SIWCAuthManager.buildAuthorizationURL(
+                redirectURL: callbackBase,
+                state: "test-state",
+                codeChallenge: challenge
+            ), let authorizationComponents = URLComponents(url: authorizationURL, resolvingAgainstBaseURL: false) else {
+                throw SIWCError("无法生成官方 Codex OAuth 授权地址", code: "official_authorization_url_invalid")
+            }
+            var authorizationItems: [String: String] = [:]
+            for item in authorizationComponents.queryItems ?? [] {
+                authorizationItems[item.name] = item.value ?? ""
+            }
+            guard authorizationComponents.scheme == "https",
+                  authorizationComponents.host == "auth.openai.com",
+                  authorizationComponents.path == "/oauth/authorize",
+                  authorizationItems["response_type"] == "code",
+                  authorizationItems["client_id"] == SIWCOAuthRegistrationPolicy.officialClientID,
+                  authorizationItems["redirect_uri"] == callbackBase.absoluteString,
+                  authorizationItems["scope"] == "openid profile email offline_access api.connectors.read api.connectors.invoke",
+                  authorizationItems["state"] == "test-state",
+                  authorizationItems["code_challenge"] == challenge,
+                  authorizationItems["code_challenge_method"] == "S256",
+                  authorizationItems["id_token_add_organizations"] == "true",
+                  authorizationItems["codex_cli_simplified_flow"] == "true",
+                  authorizationItems["originator"] == "codex_cli_rs",
+                  authorizationItems["resource"] == nil,
+                  authorizationItems["nonce"] == nil,
+                  authorizationItems["ext_agent_host_id"] == nil,
+                  authorizationItems["agent_name_hint"] == nil,
+                  authorizationItems["prompt"] == nil else {
+                throw SIWCError("官方 Codex OAuth 授权参数不匹配", code: "official_authorization_params_invalid")
+            }
+            guard let addAccountURL = SIWCAuthManager.buildAuthorizationURL(
+                redirectURL: callbackBase,
+                state: "test-state",
+                codeChallenge: challenge,
+                promptSelectAccount: true
+            ), let addAccountComponents = URLComponents(url: addAccountURL, resolvingAgainstBaseURL: false),
+               addAccountComponents.queryItems?.first(where: { $0.name == "prompt" })?.value == "select_account" else {
+                throw SIWCError("添加账号 OAuth prompt 参数无效", code: "add_account_prompt_invalid")
+            }
             try registrationStore.delete()
             guard registrationStore.load(expectedHostID: hostID1) == nil else {
                 throw SIWCError("OAuth 客户端注册信息删除验证失败", code: "registration_delete_invalid")
             }
 
             let verifier = SIWCJWTVerifier()
+            // The public OIDC discovery document still advertises legacy
+            // /api/accounts endpoints; the current first-party Codex client
+            // intentionally uses the hardcoded /oauth endpoints verified below.
             let discovery = try verifier.discovery()
             let (jwksData, jwksResponse) = try SIWCHTTP.perform(URLRequest(url: discovery.jwksURI))
             guard jwksResponse.statusCode == 200,
@@ -122,6 +170,9 @@ struct OAuthSelfTest {
                 "callbackHTTPStatus": httpState.0 ?? 0,
                 "hostId": hostID1,
                 "registrationStore": "passed",
+                "oauthAuthorizationEndpoint": "https://auth.openai.com/oauth/authorize",
+                "oauthClientId": SIWCOAuthRegistrationPolicy.officialClientID,
+                "oauthFlow": "codex_cli_simplified_flow",
                 "verifiedJWKCount": keys.count,
             ]
         } catch {
