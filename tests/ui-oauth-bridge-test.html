@@ -123,17 +123,17 @@
             ],
           },
           {
-            id: "gemini", appType: "gemini", appLabel: "Gemini", supportsCurrent: true, isAdditive: false, supportsBridgeMapping: false,
+            id: "gemini", appType: "gemini", appLabel: "Gemini", supportsCurrent: true, isAdditive: false, supportsBridgeMapping: true,
             currentProviderId: "", currentProviderName: "",
             providers: [provider("gemini", "gemini-official", "Google Official", { category: "official", hasAPIKey: false })],
           },
           {
-            id: "grokbuild", appType: "grokbuild", appLabel: "Grok Build", supportsCurrent: true, isAdditive: false, supportsBridgeMapping: false,
+            id: "grokbuild", appType: "grokbuild", appLabel: "Grok Build", supportsCurrent: true, isAdditive: false, supportsBridgeMapping: true,
             currentProviderId: "", currentProviderName: "",
             providers: [provider("grokbuild", "grokbuild-official", "Grok Official", { category: "official", hasAPIKey: false })],
           },
           {
-            id: "opencode", appType: "opencode", appLabel: "OpenCode", supportsCurrent: false, isAdditive: true, supportsBridgeMapping: false,
+            id: "opencode", appType: "opencode", appLabel: "OpenCode", supportsCurrent: false, isAdditive: true, supportsBridgeMapping: true,
             currentProviderId: "", currentProviderName: "多供应商并行使用",
             providers: [provider("opencode", "opencode-test", "OpenCode Test", { switchable: false, switchDisabledReason: "该应用为累加式供应商，不设单一当前项" })],
           },
@@ -221,6 +221,7 @@
         await wait(30);
         checks.additiveAppNotSwitchable = document.querySelector('.oauth-bridge-app-panel[data-app-type="opencode"]')?.textContent.includes("累加式") === true &&
           document.querySelector('.oauth-bridge-app-panel[data-app-type="opencode"] [data-action="oauthBridgeSwitchProvider"]')?.disabled === true;
+        checks.additiveAppCanAddMapping = Boolean(document.querySelector('.oauth-bridge-app-panel[data-app-type="opencode"] [data-action="oauthBridgeOpenMapping"]'));
 
         document.querySelector('.oauth-bridge-app-tab[data-app-type="codex"]')?.click();
         await wait(30);

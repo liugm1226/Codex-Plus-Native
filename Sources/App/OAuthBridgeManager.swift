@@ -244,6 +244,9 @@ private struct CCSwitchProviderRecord {
     var meta: [String: Any]
 
     var authKey: String {
+        if appType == "grokbuild" {
+            return OAuthBridgeManager.parseFirstTOMLValue(configText, key: "api_key") ?? ""
+        }
         let env = settings["env"] as? [String: Any] ?? [:]
         let envKeys = [
             "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
@@ -263,6 +266,14 @@ private struct CCSwitchProviderRecord {
             if let value = settings[key] as? String,
                !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return value.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let options = settings["options"] as? [String: Any] {
+            for key in ["apiKey", "api_key", "authToken"] {
+                if let value = options[key] as? String,
+                   !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return value.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
             }
         }
         return ""
@@ -288,10 +299,21 @@ private struct CCSwitchProviderRecord {
         if appType == "codex" {
             return OAuthBridgeManager.parseTOMLValue(configText, section: "model_providers.custom", key: "base_url") ?? ""
         }
+        if appType == "grokbuild" {
+            return OAuthBridgeManager.parseFirstTOMLValue(configText, key: "base_url") ?? ""
+        }
         for key in ["baseURL", "base_url", "apiBase", "api_base"] {
             if let value = settings[key] as? String,
                !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return value.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let options = settings["options"] as? [String: Any] {
+            for key in ["baseURL", "base_url", "apiBase", "api_base"] {
+                if let value = options[key] as? String,
+                   !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return value.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
             }
         }
         if let nested = settings["settingsConfig"] as? [String: Any],
@@ -307,6 +329,7 @@ private struct CCSwitchProviderRecord {
         let env = settings["env"] as? [String: Any] ?? [:]
         if let value = env["ANTHROPIC_MODEL"] as? String, !value.isEmpty { return value }
         if let value = env["OPENAI_MODEL"] as? String, !value.isEmpty { return value }
+        if let value = env["GEMINI_MODEL"] as? String, !value.isEmpty { return value }
         if let value = settings["model"] as? String, !value.isEmpty { return value }
         if appType == "claude-desktop",
            let routes = meta["claudeDesktopModelRoutes"] as? [String: Any],
@@ -316,6 +339,17 @@ private struct CCSwitchProviderRecord {
         }
         if appType == "codex" {
             return OAuthBridgeManager.parseTOMLValue(configText, section: "", key: "model") ?? ""
+        }
+        if appType == "grokbuild" {
+            return OAuthBridgeManager.parseFirstTOMLValue(configText, key: "model") ?? ""
+        }
+        if let models = settings["models"] as? [String: Any],
+           let first = models.keys.sorted().first {
+            return first
+        }
+        if let models = settings["models"] as? [[String: Any]],
+           let first = models.first?["id"] as? String {
+            return first
         }
         return ""
     }
@@ -362,13 +396,13 @@ final class OAuthBridgeManager {
         .init(appType: "claude", label: "Claude Code", currentProviderSettingKey: "currentProviderClaude", isAdditive: false, supportsBridgeMapping: true),
         .init(appType: "claude-desktop", label: "Claude Desktop", currentProviderSettingKey: "currentProviderClaudeDesktop", isAdditive: false, supportsBridgeMapping: true),
         .init(appType: "codex", label: "Codex", currentProviderSettingKey: "currentProviderCodex", isAdditive: false, supportsBridgeMapping: true),
-        .init(appType: "gemini", label: "Gemini", currentProviderSettingKey: "currentProviderGemini", isAdditive: false, supportsBridgeMapping: false),
-        .init(appType: "grokbuild", label: "Grok Build", currentProviderSettingKey: "currentProviderGrokbuild", isAdditive: false, supportsBridgeMapping: false),
-        .init(appType: "opencode", label: "OpenCode", currentProviderSettingKey: "currentProviderOpencode", isAdditive: true, supportsBridgeMapping: false),
-        .init(appType: "openclaw", label: "OpenClaw", currentProviderSettingKey: "currentProviderOpenclaw", isAdditive: true, supportsBridgeMapping: false),
-        .init(appType: "hermes", label: "Hermes", currentProviderSettingKey: "currentProviderHermes", isAdditive: true, supportsBridgeMapping: false),
-        .init(appType: "pi", label: "Pi", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: false),
-        .init(appType: "mcode", label: "MiniMax Code", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: false),
+        .init(appType: "gemini", label: "Gemini", currentProviderSettingKey: "currentProviderGemini", isAdditive: false, supportsBridgeMapping: true),
+        .init(appType: "grokbuild", label: "Grok Build", currentProviderSettingKey: "currentProviderGrokbuild", isAdditive: false, supportsBridgeMapping: true),
+        .init(appType: "opencode", label: "OpenCode", currentProviderSettingKey: "currentProviderOpencode", isAdditive: true, supportsBridgeMapping: true),
+        .init(appType: "openclaw", label: "OpenClaw", currentProviderSettingKey: "currentProviderOpenclaw", isAdditive: true, supportsBridgeMapping: true),
+        .init(appType: "hermes", label: "Hermes", currentProviderSettingKey: "currentProviderHermes", isAdditive: true, supportsBridgeMapping: true),
+        .init(appType: "pi", label: "Pi", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: true),
+        .init(appType: "mcode", label: "MiniMax Code", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: true),
         .init(appType: "kimi", label: "Kimi Code", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: false),
         .init(appType: "dsh", label: "DeepSeek Harness", currentProviderSettingKey: nil, isAdditive: true, supportsBridgeMapping: false),
         .init(appType: "agy", label: "Antigravity", currentProviderSettingKey: "currentProviderAgy", isAdditive: false, supportsBridgeMapping: false),
@@ -381,7 +415,8 @@ final class OAuthBridgeManager {
     ]
     private static let ccSwitchAppByType = Dictionary(uniqueKeysWithValues: ccSwitchAppDefinitions.map { ($0.appType, $0) })
     private static let supportedCCSwitchAppTypes = Set(ccSwitchAppDefinitions.map(\.appType))
-    private static let bridgeMappingAppTypes = Set(ccSwitchAppDefinitions.filter(\.supportsBridgeMapping).map(\.appType))
+    private static let bridgeMappingAppTypeList = ccSwitchAppDefinitions.filter(\.supportsBridgeMapping).map(\.appType)
+    private static let bridgeMappingAppTypes = Set(bridgeMappingAppTypeList)
     private static let defaultVisibleCCSwitchAppTypes: Set<String> = [
         "claude", "claude-desktop", "codex", "gemini", "grokbuild",
         "opencode", "openclaw", "hermes", "pi", "mcode",
@@ -1657,8 +1692,10 @@ final class OAuthBridgeManager {
             base = "\(service.id)-claude-desktop"
         case "claude":
             base = "\(service.id)-claude-code"
-        default:
+        case "codex":
             base = service.id
+        default:
+            base = "\(service.id)-\(appType)"
         }
         let existingIDs = Set(((try? loadCCSwitchProviders(appType: appType)) ?? []).map(\.id))
         if !existingIDs.contains(base) { return base }
@@ -1673,7 +1710,7 @@ final class OAuthBridgeManager {
     ) throws -> [OAuthBridgeMappingView] {
         let settings = readCCSwitchSettings()
         var result: [OAuthBridgeMappingView] = []
-        for appType in ["claude", "claude-desktop", "codex"] {
+        for appType in Self.bridgeMappingAppTypeList {
             guard let definition = Self.ccSwitchAppByType[appType] else { continue }
             let records = try loadCCSwitchProviders(appType: appType)
             let currentID = effectiveCCSwitchCurrentProviderID(appType: appType, records: records, settings: settings)
@@ -1701,7 +1738,7 @@ final class OAuthBridgeManager {
     ) throws {
         var models = service.cachedModels
         var pending: [(appType: String, provider: CCSwitchProviderRecord)] = []
-        for appType in ["claude", "claude-desktop", "codex"] {
+        for appType in Self.bridgeMappingAppTypeList {
             let records = try loadCCSwitchProviders(appType: appType)
             for provider in records where providerMatchesService(provider, service: service)
                 || previousService.map({ providerMatchesService(provider, service: $0) }) == true {
@@ -1739,6 +1776,8 @@ final class OAuthBridgeManager {
         let catalogModels = models.isEmpty ? [fallbackModel(service.defaultModel)] : models
         var settings: [String: Any]
         var meta: [String: Any]
+        let primaryModel = catalogModels.first(where: { $0.model == service.defaultModel }) ?? catalogModels[0]
+        let bridgeURL = serviceURL(service).absoluteString
         switch targetAppType {
         case "claude-desktop":
             var env = existing?.settings["env"] as? [String: Any] ?? [:]
@@ -1757,7 +1796,7 @@ final class OAuthBridgeManager {
             meta.removeValue(forKey: "claudeDesktopMode")
             meta.removeValue(forKey: "claudeDesktopModelRoutes")
             meta.removeValue(forKey: "providerType")
-        default:
+        case "codex":
             settings = existing?.settings ?? [:]
             settings["auth"] = ["OPENAI_API_KEY": service.apiKey]
             settings["config"] = makeCodexConfig(for: service)
@@ -1767,6 +1806,91 @@ final class OAuthBridgeManager {
                 "endpointAutoSelect": true,
                 "apiFormat": "openai_responses",
             ]
+        case "gemini":
+            settings = existing?.settings ?? [:]
+            var env = settings["env"] as? [String: Any] ?? [:]
+            env["GEMINI_API_KEY"] = service.apiKey
+            env["GOOGLE_GEMINI_BASE_URL"] = bridgeURL
+            env["GEMINI_MODEL"] = primaryModel.model
+            settings["env"] = env
+            meta = existing?.meta ?? [:]
+            meta["commonConfigEnabled"] = false
+            meta["apiFormat"] = "openai_responses"
+        case "grokbuild":
+            let model = Self.tomlEscape(primaryModel.model)
+            let endpoint = Self.tomlEscape(bridgeURL)
+            let name = Self.tomlEscape(providerName)
+            let key = Self.tomlEscape(service.apiKey)
+            settings = existing?.settings ?? [:]
+            settings["config"] = """
+            [models]
+            default = "\(model)"
+
+            [model."\(model)"]
+            model = "\(model)"
+            base_url = "\(endpoint)"
+            name = "\(name)"
+            api_key = "\(key)"
+            api_backend = "responses"
+            context_window = 500000
+            """
+            meta = existing?.meta ?? [:]
+            meta["commonConfigEnabled"] = false
+            meta["apiFormat"] = "openai_responses"
+        case "opencode":
+            settings = existing?.settings ?? [:]
+            var options = settings["options"] as? [String: Any] ?? [:]
+            options["baseURL"] = bridgeURL
+            options["apiKey"] = service.apiKey
+            var modelMap: [String: Any] = [:]
+            for item in catalogModels {
+                modelMap[item.model] = ["name": item.displayName]
+            }
+            settings["npm"] = "@ai-sdk/openai"
+            settings["options"] = options
+            settings["models"] = modelMap
+            meta = existing?.meta ?? [:]
+        case "openclaw":
+            settings = existing?.settings ?? [:]
+            settings["baseUrl"] = bridgeURL
+            settings["apiKey"] = service.apiKey
+            settings["api"] = "openai-responses"
+            settings["models"] = catalogModels.map { ["id": $0.model, "name": $0.displayName] }
+            meta = existing?.meta ?? [:]
+        case "hermes":
+            settings = existing?.settings ?? [:]
+            settings["name"] = providerName
+            settings["base_url"] = bridgeURL
+            settings["api_key"] = service.apiKey
+            settings["api_mode"] = "codex_responses"
+            settings["models"] = catalogModels.map { ["id": $0.model, "name": $0.displayName] }
+            meta = existing?.meta ?? [:]
+        case "pi":
+            settings = existing?.settings ?? [:]
+            settings["name"] = providerName
+            settings["baseUrl"] = bridgeURL
+            settings["apiKey"] = service.apiKey
+            settings["api"] = "openai-responses"
+            settings["models"] = catalogModels.map { ["id": $0.model, "name": $0.displayName] }
+            meta = existing?.meta ?? [:]
+        case "mcode":
+            settings = existing?.settings ?? [:]
+            var options = settings["options"] as? [String: Any] ?? [:]
+            options["baseURL"] = bridgeURL
+            options["apiKey"] = service.apiKey
+            var modelMap: [String: Any] = [:]
+            for item in catalogModels {
+                modelMap[item.model] = ["name": item.displayName]
+            }
+            settings["name"] = providerName
+            settings["kind"] = "custom"
+            settings["enabled"] = true
+            settings["api"] = "openai-responses"
+            settings["options"] = options
+            settings["models"] = modelMap
+            meta = existing?.meta ?? [:]
+        default:
+            throw OAuthBridgeError("该 CC Switch 应用暂不支持写入 OAuth 桥接供应商配置")
         }
         let settingsData = try JSONSerialization.data(withJSONObject: settings, options: [])
         let metaData = try JSONSerialization.data(withJSONObject: meta, options: [])
@@ -2379,6 +2503,21 @@ final class OAuthBridgeManager {
                 continue
             }
             guard currentSection == section else { continue }
+            guard line.hasPrefix("\(key) =") || line.hasPrefix("\(key)=") else { continue }
+            let remainder = line.dropFirst(key.count).drop(while: { $0 == " " || $0 == "=" })
+            let value = remainder.trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+                return String(value.dropFirst().dropLast())
+            }
+            return value.split(separator: "#", maxSplits: 1).first.map { String($0).trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+
+    static func parseFirstTOMLValue(_ text: String, key: String) -> String? {
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("[") { continue }
             guard line.hasPrefix("\(key) =") || line.hasPrefix("\(key)=") else { continue }
             let remainder = line.dropFirst(key.count).drop(while: { $0 == " " || $0 == "=" })
             let value = remainder.trimmingCharacters(in: .whitespaces)
