@@ -369,15 +369,19 @@ final class WebUIBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
             model.oauthBridgeManager.refreshOAuthSession(serviceID: serviceID) { [weak self] error in
                 self?.pushActionResult(action: action, error: error)
             }
-        case "oauthBridgeSyncProvider":
-            let serviceID = (payload["serviceId"] as? String) ?? ""
-            model.oauthBridgeManager.syncProviderForService(serviceID: serviceID) { [weak self] error in
+        case "oauthBridgeAddMapping":
+            model.oauthBridgeManager.addCCSwitchProviderMapping(payload: payload) { [weak self] error in
                 self?.pushActionResult(action: action, error: error)
             }
         case "oauthBridgeSwitchProvider":
+            let appType = (payload["appType"] as? String) ?? "codex"
             let providerID = (payload["providerId"] as? String) ?? ""
             let forceRestart = (payload["forceRestart"] as? Bool) ?? false
-            model.oauthBridgeManager.switchCCSwitchProvider(to: providerID, forceRestart: forceRestart) { [weak self] error in
+            model.oauthBridgeManager.switchCCSwitchProvider(
+                appType: appType,
+                providerID: providerID,
+                forceRestart: forceRestart
+            ) { [weak self] error in
                 self?.pushActionResult(action: action, error: error)
             }
         case "oauthBridgeLoadLogs":

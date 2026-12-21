@@ -223,6 +223,7 @@
           appPath: "/Applications/CC Switch.app",
           databasePath: "",
         },
+        apps: [],
         providers: [],
         log: null,
       },
@@ -271,6 +272,8 @@
   let scheduledDraft = { title: "", prompt: "", schedule: "" };
   let oauthBridgeLastRefresh = 0;
   let oauthBridgeEditor = null;
+  let oauthBridgeMappingEditor = null;
+  let oauthBridgeSelectedAppType = "";
   let oauthBridgeLogTarget = null;
   let oauthBridgeDeleteId = "";
   const nativeRouteData = {
@@ -819,6 +822,7 @@
     if (previousRoute === "oauthBridge") {
       const hadLog = Boolean(oauthBridgeLogTarget);
       oauthBridgeEditor = null;
+      oauthBridgeMappingEditor = null;
       oauthBridgeLogTarget = null;
       oauthBridgeDeleteId = "";
       if (hadLog) send("oauthBridgeClearLogs");
@@ -1606,6 +1610,10 @@
         document.querySelectorAll('[data-action="oauthBridgeSubmitEditor"]').forEach((button) => {
           button.disabled = false;
         });
+      } else if (result.action === "oauthBridgeAddMapping") {
+        document.querySelectorAll('[data-action="oauthBridgeSubmitMapping"]').forEach((button) => {
+          button.disabled = false;
+        });
       }
       toast(result.error || "操作失败", "error");
       return;
@@ -1628,7 +1636,7 @@
       oauthBridgeRestartService: "桥接服务已重启",
       oauthBridgeRefreshModels: "模型目录已刷新",
       oauthBridgeRefreshOAuth: "OAuth 会话已刷新",
-      oauthBridgeSyncProvider: "CC Switch 供应商已同步",
+      oauthBridgeAddMapping: "CC Switch 供应商映射已添加",
       oauthBridgeSwitchProvider: "CC Switch 供应商已切换",
     };
     toast(messages[result.action] || "操作完成", "ok");
@@ -1665,6 +1673,9 @@
       renderModal();
     } else if (result.action === "oauthBridgeSaveService") {
       oauthBridgeEditor = null;
+      renderModal();
+    } else if (result.action === "oauthBridgeAddMapping") {
+      oauthBridgeMappingEditor = null;
       renderModal();
     } else if (result.action === "oauthBridgeDeleteService") {
       localModal = null;
@@ -2593,8 +2604,25 @@
 
   function oauthBridgeAppTypeLabel(appType) {
     switch (String(appType || "codex")) {
-      case "claude-desktop": return "Claude Desktop";
       case "claude": return "Claude Code";
+      case "claude-desktop": return "Claude Desktop";
+      case "codex": return "Codex";
+      case "gemini": return "Gemini";
+      case "grokbuild": return "Grok Build";
+      case "opencode": return "OpenCode";
+      case "openclaw": return "OpenClaw";
+      case "hermes": return "Hermes";
+      case "pi": return "Pi";
+      case "mcode": return "MiniMax Code";
+      case "kimi": return "Kimi Code";
+      case "dsh": return "DeepSeek Harness";
+      case "agy": return "Antigravity";
+      case "omp": return "Oh My Pi";
+      case "copilot": return "Copilot CLI";
+      case "workbuddy": return "WorkBuddy";
+      case "codebuddy": return "CodeBuddy CLI";
+      case "zcode": return "ZCode";
+      case "qoder": return "Qoder CLI";
       default: return "Codex";
     }
   }
@@ -2612,7 +2640,6 @@
   function oauthBridgeDefaultEditor() {
     const bridge = state.oauthBridge || {};
     const services = bridge.services || [];
-    const providers = bridge.providers || [];
     const template = services[0] || {};
     const usedPorts = new Set([
       Number(bridge.ccSwitch?.proxyPort || 15721),
@@ -2620,17 +2647,13 @@
     ]);
     let port = 15722;
     while (usedPorts.has(port) || port === 15721) port += 1;
-    const usedProviderIDs = new Set([
-      ...services.map((service) => service.ccSwitchProviderId).filter(Boolean),
-      ...providers.map((provider) => provider.id).filter(Boolean),
-    ]);
-    let providerID = "chatgpt-plus-oauth";
+    let name = "ChatGPT Plus OAuth";
     let suffix = 2;
-    while (usedProviderIDs.has(providerID)) {
-      providerID = `chatgpt-plus-oauth-${suffix}`;
+    const existingNames = new Set(services.map((service) => service.name).filter(Boolean));
+    while (existingNames.has(name)) {
+      name = `ChatGPT Plus OAuth ${suffix}`;
       suffix += 1;
     }
-    const name = providerID === "chatgpt-plus-oauth" ? "ChatGPT Plus OAuth" : `ChatGPT Plus OAuth ${suffix - 1}`;
     return {
       mode: "add",
       serviceId: "",
@@ -2644,9 +2667,6 @@
       autoStart: true,
       defaultModel: template.defaultModel || "gpt-6.3-astra",
       upstreamBaseUrl: template.upstreamBaseUrl || "https://api.openai.com/v1",
-      ccSwitchProviderId: providerID,
-      ccSwitchProviderName: name,
-      ccSwitchAppType: "codex",
       launchAgentLabel: "",
       stdoutPath: "",
       stderrPath: "",
@@ -2667,9 +2687,6 @@
       autoStart: Boolean(service.autoStart),
       defaultModel: service.defaultModel || "gpt-6.3-astra",
       upstreamBaseUrl: service.upstreamBaseUrl || "https://api.openai.com/v1",
-      ccSwitchProviderId: service.ccSwitchProviderId || "",
-      ccSwitchProviderName: service.ccSwitchProviderName || service.name || "",
-      ccSwitchAppType: service.ccSwitchAppType || "codex",
       launchAgentLabel: service.launchAgentLabel || "",
       stdoutPath: service.stdoutPath || "",
       stderrPath: service.stderrPath || "",
@@ -2683,6 +2700,10 @@
     const runningServices = services.filter((service) => service.running);
     const primaryService = authenticatedServices[0] || services[0] || null;
     const ccSwitch = data.ccSwitch || {};
+    const apps = data.apps || [];
+    const activeApps = apps.filter((app) => (app.providers || []).length);
+    const currentApps = activeApps.filter((app) => app.currentProviderName);
+    const currentSummary = currentApps.slice(0, 2).map((app) => `${app.appLabel} · ${app.currentProviderName}`).join(" / ");
     const modelCount = new Set(services.flatMap((service) => (service.models || []).map((model) => model.model))).size;
     const accountName = auth.email || auth.name || primaryService?.oauthEmail || primaryService?.oauthName || "未登录 ChatGPT";
     const plan = auth.planType || primaryService?.oauthPlanType || "";
@@ -2716,8 +2737,8 @@
         </section>
         <section class="oauth-bridge-overview-card">
           <div class="oauth-bridge-overview-title">${icons.cloudSwap}<span>CC Switch</span></div>
-          <div class="oauth-bridge-overview-main">${esc(ccSwitch.currentProviderName || ccSwitch.currentProviderId || "未检测到当前供应商")}</div>
-          <div class="oauth-bridge-overview-meta">本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}${ccSwitch.running ? "，代理运行中" : "，代理未运行"}</div>
+          <div class="oauth-bridge-overview-main">${esc(currentSummary || "未检测到当前供应商")}</div>
+          <div class="oauth-bridge-overview-meta">${activeApps.length} 个应用有供应商 · 本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}${ccSwitch.running ? "，代理运行中" : "，代理未运行"}</div>
           <div class="oauth-bridge-overview-line">
             <span class="oauth-bridge-badge ${ccSwitch.running ? "success" : "neutral"}">${ccSwitch.running ? "代理在线" : "代理离线"}</span>
             <span class="oauth-bridge-muted">请求 ${Number(ccSwitch.totalRequests || 0)} 次，成功 ${Number(ccSwitch.successRequests || 0)} 次</span>
@@ -2735,10 +2756,9 @@
     const models = service.models || [];
     const running = Boolean(service.running);
     const authenticated = Boolean(service.authenticated);
-    const linkedProviderID = service.linkedProviderId || service.ccSwitchProviderId || "";
-    const appType = service.ccSwitchAppType || "codex";
-    const appLabel = oauthBridgeAppTypeLabel(appType);
-    const isCodexTarget = appType === "codex";
+    const mappedApplications = service.mappedApplications || [];
+    const mappedCurrent = mappedApplications.some((item) => item.isCurrent);
+    const mappedKeyIssue = mappedApplications.some((item) => !item.keyHealthy);
     const logOpen = oauthBridgeLogTarget?.serviceId === service.id;
     const warning = (service.error && service.loaded) || service.oauthError || "";
     const modelItems = models.map((model) => `
@@ -2760,8 +2780,8 @@
           <div class="oauth-bridge-badge-row">
             <span class="oauth-bridge-badge ${running ? "success" : "neutral"}">${running ? "运行中" : "已停止"}</span>
             <span class="oauth-bridge-badge ${authenticated ? "success" : "warning"}">${authenticated ? "OAuth 已授权" : "OAuth 未授权"}</span>
-            ${service.linkedProviderCurrent ? '<span class="oauth-bridge-badge accent">CC Switch 当前</span>' : ""}
-            ${service.linkedProviderExists && !service.linkedProviderKeyHealthy ? '<span class="oauth-bridge-badge danger">本地密钥不一致</span>' : ""}
+            ${mappedCurrent ? '<span class="oauth-bridge-badge accent">CC Switch 当前</span>' : ""}
+            ${mappedKeyIssue ? '<span class="oauth-bridge-badge danger">本地密钥不一致</span>' : ""}
           </div>
         </div>
         ${warning ? `<div class="oauth-bridge-card-alert">${esc(warning)}</div>` : ""}
@@ -2772,9 +2792,32 @@
           <div><span>OAuth 到期</span><strong>${esc(service.oauthExpiresAt ? oauthBridgeTime(service.oauthExpiresAt) : "未获取")}</strong></div>
           <div><span>模型数量</span><strong>${models.length}</strong></div>
           <div><span>本地密钥</span><strong>${esc(service.apiKeyConfigured ? (service.apiKeyHint || "已配置") : "未配置")}</strong></div>
-          <div><span>CC Switch 应用</span><strong>${esc(appLabel)} · ${esc(service.linkedProviderName || service.ccSwitchProviderName || "未关联")}</strong></div>
+          <div><span>CC Switch 映射</span><strong>${mappedApplications.length} 个应用</strong></div>
           <div><span>健康状态</span><strong>${service.reachable ? "端口正常" : (service.error || "不可达")}</strong></div>
         </div>
+        <section class="oauth-bridge-mapped-apps">
+          <div class="oauth-bridge-mapped-head">
+            <span class="oauth-bridge-mapped-title">CC Switch 应用</span>
+            <span class="oauth-bridge-mapped-count">${mappedApplications.length ? `${mappedApplications.length} 个供应商映射` : "未添加映射"}</span>
+          </div>
+          ${mappedApplications.length ? `
+            <div class="oauth-bridge-mapped-list">
+              ${mappedApplications.map((mapping) => `
+                <div class="oauth-bridge-mapped-row" data-mapping-app="${escAttr(mapping.appType)}" data-mapping-provider="${escAttr(mapping.providerId)}">
+                  <div class="oauth-bridge-mapped-main">
+                    <span class="oauth-bridge-mapped-app-label">${esc(mapping.appLabel || oauthBridgeAppTypeLabel(mapping.appType))}</span>
+                    <span class="oauth-bridge-mapped-name">${esc(mapping.providerName || mapping.providerId)}</span>
+                    <code class="oauth-bridge-mapped-id">${esc(mapping.providerId)}</code>
+                  </div>
+                  <div class="oauth-bridge-badge-row">
+                    ${mapping.isCurrent ? '<span class="oauth-bridge-badge success">当前供应商</span>' : '<span class="oauth-bridge-badge subtle">未启用</span>'}
+                    ${mapping.keyHealthy ? "" : '<span class="oauth-bridge-badge danger">密钥不一致</span>'}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : '<div class="oauth-bridge-mapped-empty">桥接服务已独立运行；在下方 CC Switch 应用中添加供应商映射后，这里会显示所有引用它的应用。</div>'}
+        </section>
         ${models.length ? `
           <details class="oauth-bridge-models">
             <summary>查看模型目录（${models.length}）</summary>
@@ -2787,56 +2830,179 @@
           <button class="ghost-btn compact" data-action="oauthBridgeRefreshModels" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新模型</button>
           <button class="ghost-btn compact" data-action="oauthBridgeRefreshOAuth" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新 OAuth</button>
           <button class="ghost-btn compact ${logOpen ? "active" : ""}" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(service.id)}" data-stream="stdout">桥接日志</button>
-          ${service.linkedProviderExists ? (isCodexTarget ? `
-            <button class="primary-btn compact" data-action="oauthBridgeSwitchProvider" data-provider-id="${escAttr(linkedProviderID)}" data-force="${service.linkedProviderCurrent ? "true" : "false"}" ${busy ? "disabled" : ""} title="${service.linkedProviderCurrent ? "重启 CC Switch 并应用当前桥接配置" : "切换 CC Switch 到该桥接供应商"}">
-              ${service.linkedProviderCurrent ? "应用配置" : "切换到该供应商"}
-            </button>
-          ` : `<span class="oauth-bridge-badge ${service.linkedProviderCurrent ? "accent" : "neutral"}">${service.linkedProviderCurrent ? "供应商已启用" : "默认未启用 · 请在 CC Switch 中启用"}</span>`) : (service.ccSwitchProviderId ? `<button class="ghost-btn compact" data-action="oauthBridgeSyncProvider" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>同步到 CC Switch</button>` : "")}
           <button class="ghost-btn compact" data-action="oauthBridgeEdit" data-service-id="${escAttr(service.id)}">编辑</button>
-          <button class="ghost-btn compact danger" data-action="oauthBridgeDelete" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>删除</button>
+          <button class="ghost-btn compact danger" data-action="oauthBridgeDelete" data-service-id="${escAttr(service.id)}" ${busy || mappedApplications.length ? "disabled" : ""} title="${mappedApplications.length ? "请先在 CC Switch 中移除引用该服务的供应商映射" : "删除桥接服务"}">删除</button>
         </div>
       </article>
     `;
   }
 
+  function oauthBridgeSelectedApp(data) {
+    const apps = data.apps || [];
+    if (!apps.length) return null;
+    return apps.find((app) => app.appType === oauthBridgeSelectedAppType)
+      || apps.find((app) => app.appType === "codex" && (app.providers || []).length)
+      || apps.find((app) => app.providers?.some((provider) => provider.isCurrent))
+      || apps.find((app) => (app.providers || []).length)
+      || apps[0];
+  }
+
+  function oauthBridgeMappingDefaultEditor(appType) {
+    const data = state.oauthBridge || {};
+    const services = data.services || [];
+    const apps = data.apps || [];
+    const service = services.find((item) => item.mappedApplications?.some((mapping) => mapping.appType === appType))
+      || services[0]
+      || null;
+    if (!service) return null;
+    const appProviders = (apps.find((app) => app.appType === appType)?.providers) || [];
+    const usedIDs = new Set(appProviders.map((provider) => provider.id).filter(Boolean));
+    let baseID = service.id;
+    if (appType === "claude-desktop") baseID = `${service.id}-claude-desktop`;
+    if (appType === "claude") baseID = `${service.id}-claude-code`;
+    let providerID = baseID;
+    let suffix = 2;
+    while (usedIDs.has(providerID)) {
+      providerID = `${baseID}-${suffix}`;
+      suffix += 1;
+    }
+    return {
+      appType,
+      serviceId: service.id,
+      providerName: service.name || "ChatGPT Plus OAuth",
+      providerId: providerID,
+    };
+  }
+
+  function renderOAuthBridgeMappingModal() {
+    const editor = oauthBridgeMappingEditor;
+    if (!editor) return "";
+    const data = state.oauthBridge || {};
+    const services = data.services || [];
+    const apps = data.apps || [];
+    const supported = apps.filter((app) => app.supportsBridgeMapping);
+    const fallback = ["codex", "claude", "claude-desktop"].map((appType) => ({
+      appType,
+      appLabel: oauthBridgeAppTypeLabel(appType),
+      supportsBridgeMapping: true,
+    }));
+    const choices = supported.length ? supported : fallback;
+    return `
+      <div class="modal-backdrop">
+        <div class="modal-card oauth-bridge-mapping-modal" role="dialog" aria-modal="true" aria-label="添加 CC Switch 供应商映射">
+          <div class="modal-header">
+            <div class="modal-title">添加 CC Switch 供应商映射</div>
+            <button class="icon-btn" data-action="oauthBridgeCloseMapping" title="关闭">${icons.x}</button>
+          </div>
+          <div class="modal-body oauth-bridge-editor-form">
+            <div class="form-field">
+              <label for="oauth-mapping-app-type">CC Switch 应用</label>
+              <select id="oauth-mapping-app-type" class="field" data-oauth-mapping-field="appType">
+                ${choices.map((app) => `<option value="${escAttr(app.appType)}" ${editor.appType === app.appType ? "selected" : ""}>${esc(app.appLabel || oauthBridgeAppTypeLabel(app.appType))}</option>`).join("")}
+              </select>
+              <span class="oauth-bridge-field-hint">一个桥接服务可以分别添加到多个 CC Switch 应用，各应用独立维护供应商。</span>
+            </div>
+            <div class="form-field">
+              <label for="oauth-mapping-service">桥接服务</label>
+              <select id="oauth-mapping-service" class="field" data-oauth-mapping-field="serviceId">
+                ${services.map((service) => `<option value="${escAttr(service.id)}" ${editor.serviceId === service.id ? "selected" : ""}>${esc(service.name || service.id)} · ${esc(service.host || "127.0.0.1")}:${esc(service.port || "")}</option>`).join("")}
+              </select>
+            </div>
+            <div class="oauth-bridge-form-grid">
+              <div class="form-field">
+                <label for="oauth-mapping-name">供应商名称</label>
+                <input id="oauth-mapping-name" class="field" type="text" maxlength="160" value="${escAttr(editor.providerName || "")}" data-oauth-mapping-field="providerName" autocomplete="off" />
+              </div>
+              <div class="form-field">
+                <label for="oauth-mapping-id">供应商 ID（可留空）</label>
+                <input id="oauth-mapping-id" class="field" type="text" maxlength="160" value="${escAttr(editor.providerId || "")}" data-oauth-mapping-field="providerId" autocomplete="off" />
+              </div>
+            </div>
+            <div class="oauth-bridge-inline-note">此操作只写入 CC Switch 供应商列表，并保持“未启用”；不会自动切换当前供应商，也不会把桥接服务绑定到单一应用。</div>
+          </div>
+          <div class="modal-footer">
+            <button class="ghost-btn" data-action="oauthBridgeCloseMapping">取消</button>
+            <button class="primary-btn" data-action="oauthBridgeSubmitMapping">添加映射</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderOAuthBridgeProvidersSection(data, busy) {
     const ccSwitch = data.ccSwitch || {};
-    const providers = data.providers || [];
+    const apps = data.apps || [];
+    const selected = oauthBridgeSelectedApp(data);
+    const providers = selected?.providers || [];
     return `
       <div class="oauth-bridge-section-head">
         <div>
-          <h2>CC Switch 供应商</h2>
-          <p>Codex 供应商可从当前管理页直接切换并短暂重启 CC Switch；Claude 目标应用的桥接供应商默认只配置，不自动启用。</p>
+          <h2>CC Switch 应用</h2>
+          <p>与桥接服务独立管理。展示 CC Switch 已开启的全部应用及其供应商，切换后会自动刷新两侧状态。</p>
         </div>
         <span class="oauth-bridge-section-meta">本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}</span>
       </div>
       ${ccSwitch.statusError && !ccSwitch.running ? `<div class="oauth-bridge-inline-note">${esc(ccSwitch.statusError)}</div>` : ""}
-      <div class="oauth-bridge-provider-list">
-        ${providers.length ? providers.map((provider) => {
-          const lockedOfficial = provider.category === "official" && !provider.hasAPIKey;
-          return `
-            <div class="oauth-bridge-provider-row ${provider.isCurrent ? "current" : ""}">
-              <div class="oauth-bridge-provider-main">
-                <div class="oauth-bridge-provider-name-row">
-                  <strong>${esc(provider.name || provider.id)}</strong>
-                  ${provider.isCurrent ? '<span class="oauth-bridge-badge success">当前供应商</span>' : ""}
-                  ${provider.linkedServiceId ? '<span class="oauth-bridge-badge subtle">桥接服务</span>' : ""}
-                </div>
-                <div class="oauth-bridge-provider-meta">
-                  <span>${esc(provider.id)}</span>
-                  <span>${esc(provider.baseURL || "官方默认地址")}</span>
-                  <span>模型 ${esc(provider.model || "默认")}</span>
-                </div>
+      ${apps.length ? `
+        <div class="oauth-bridge-app-tabs" role="tablist" aria-label="CC Switch 应用">
+          ${apps.map((app) => `
+            <button class="oauth-bridge-app-tab ${selected?.appType === app.appType ? "active" : ""}" role="tab" aria-selected="${selected?.appType === app.appType}" data-action="oauthBridgeSelectApp" data-app-type="${escAttr(app.appType)}">
+              <span class="oauth-bridge-app-dot ${app.currentProviderId ? "active" : ""}" aria-hidden="true"></span>
+              <span>${esc(app.appLabel || oauthBridgeAppTypeLabel(app.appType))}</span>
+              <span class="oauth-bridge-app-count">${(app.providers || []).length}</span>
+            </button>
+          `).join("")}
+        </div>
+        ${selected ? `
+          <section class="oauth-bridge-app-panel" data-app-type="${escAttr(selected.appType)}">
+            <div class="oauth-bridge-app-head">
+              <div class="oauth-bridge-app-head-main">
+                <h3>${esc(selected.appLabel || oauthBridgeAppTypeLabel(selected.appType))}</h3>
+                <p>${selected.supportsCurrent
+                  ? `当前供应商：${esc(selected.currentProviderName || "未设置")}`
+                  : (selected.isAdditive ? "累加式应用：多个供应商可同时存在，不设唯一当前项" : "该应用由 CC Switch 专用流程管理")}</p>
               </div>
-              <div class="oauth-bridge-provider-action">
-                ${provider.isCurrent
-                  ? '<span class="oauth-bridge-current-label">使用中</span>'
-                  : `<button class="ghost-btn compact" data-action="oauthBridgeSwitchProvider" data-provider-id="${escAttr(provider.id)}" data-force="false" ${busy || lockedOfficial ? "disabled" : ""} title="${lockedOfficial ? "官方账号供应商请在 CC Switch 中切换" : "切换 CC Switch 供应商"}">${lockedOfficial ? "请在 CC Switch 中切换" : "切换"}</button>`}
+              <div class="oauth-bridge-app-actions">
+                ${selected.supportsBridgeMapping
+                  ? `<button class="ghost-btn compact" data-action="oauthBridgeOpenMapping" data-app-type="${escAttr(selected.appType)}" ${busy || !(data.services || []).length ? "disabled" : ""}>${icons.plus}<span>添加桥接供应商</span></button>`
+                  : '<span class="oauth-bridge-badge subtle">CC Switch 原生管理</span>'}
               </div>
             </div>
-          `;
-        }).join("") : '<div class="oauth-bridge-empty-inline">未读取到 Codex 供应商</div>'}
-      </div>
+            <div class="oauth-bridge-provider-list">
+              ${providers.length ? providers.map((provider) => {
+                const lockedOfficial = provider.category === "official" && !provider.hasAPIKey;
+                const disabled = busy || lockedOfficial || !provider.switchable;
+                const actionLabel = lockedOfficial
+                  ? "请在 CC Switch 中切换"
+                  : (!provider.switchable ? (selected.isAdditive ? "累加式" : "专用流程") : "切换");
+                const title = provider.switchDisabledReason || (provider.isCurrent ? "当前正在使用" : `切换到 ${provider.name || provider.id}`);
+                return `
+                  <div class="oauth-bridge-provider-row ${provider.isCurrent ? "current" : ""}" data-provider-id="${escAttr(provider.id)}">
+                    <div class="oauth-bridge-provider-main">
+                      <div class="oauth-bridge-provider-name-row">
+                        <strong>${esc(provider.name || provider.id)}</strong>
+                        ${provider.isCurrent ? '<span class="oauth-bridge-badge success">当前供应商</span>' : ""}
+                        ${provider.linkedServiceId ? `<span class="oauth-bridge-badge subtle" title="${escAttr(provider.linkedServiceName || "")}">桥接服务 · ${esc(provider.linkedServiceName || provider.linkedServiceId)}</span>` : ""}
+                        ${provider.linkedServiceId && !provider.keyHealthy ? '<span class="oauth-bridge-badge danger">本地密钥不一致</span>' : ""}
+                      </div>
+                      <div class="oauth-bridge-provider-meta">
+                        <span>${esc(provider.id)}</span>
+                        <span>${esc(provider.baseURL || "官方默认地址")}</span>
+                        <span>模型 ${esc(provider.model || "默认")}</span>
+                      </div>
+                    </div>
+                    <div class="oauth-bridge-provider-action">
+                      ${provider.isCurrent
+                        ? '<span class="oauth-bridge-current-label">使用中</span>'
+                        : `<button class="ghost-btn compact" data-action="oauthBridgeSwitchProvider" data-app-type="${escAttr(selected.appType)}" data-provider-id="${escAttr(provider.id)}" data-force="false" ${disabled ? "disabled" : ""} title="${escAttr(title)}">${esc(actionLabel)}</button>`}
+                    </div>
+                  </div>
+                `;
+              }).join("") : `<div class="oauth-bridge-empty-inline">${selected.supportsBridgeMapping ? "该应用还没有供应商，可点击右上角添加桥接供应商。" : "该应用还没有供应商，请在 CC Switch 中添加。"}</div>`}
+            </div>
+          </section>
+        ` : ""}
+      ` : '<div class="oauth-bridge-empty-inline">未读取到 CC Switch 应用</div>'}
     `;
   }
 
@@ -2915,7 +3081,7 @@
         <header class="native-route-header">
           <div class="native-route-heading">
             <span class="native-route-icon">${icons.oauthBridge}</span>
-            <div><h1>OAuth 桥接</h1><p>管理本机 ChatGPT Plus OAuth 桥接服务、本地端口与 CC Switch 供应商</p></div>
+            <div><h1>OAuth 桥接</h1><p>独立管理本机 OAuth 桥接服务，以及 CC Switch 各应用的供应商状态</p></div>
           </div>
           <div class="native-route-header-actions">
             <button class="ghost-btn compact" data-action="oauthBridgeOpenCCSwitch">打开 CC Switch</button>
@@ -2940,7 +3106,7 @@
               <div class="oauth-bridge-empty">
                 <span class="oauth-bridge-empty-icon">${icons.oauthBridge}</span>
                 <h3>还没有桥接服务</h3>
-                <p>添加一个本地 OAuth 桥接服务后，ChatGPT Plus 会自动创建对应的 CC Switch 供应商配置。</p>
+                <p>添加一个本地 OAuth 桥接服务后，可在下方任意受支持的 CC Switch 应用中按需添加供应商映射。</p>
                 <button class="primary-btn compact" data-action="oauthBridgeAdd">${icons.plus}<span>添加桥接服务</span></button>
               </div>
             `}
@@ -2956,10 +3122,6 @@
     if (!editor) return "";
     const isEdit = editor.mode === "edit";
     const title = isEdit ? "编辑桥接服务" : "添加桥接服务";
-    const editorAppType = editor.ccSwitchAppType || "codex";
-    const applyButton = isEdit && editor.ccSwitchProviderId && editorAppType === "codex"
-      ? `<button class="primary-btn" data-action="oauthBridgeSubmitEditor" data-apply="true">保存并应用</button>`
-      : "";
     return `
       <div class="modal-backdrop">
         <div class="modal-card oauth-bridge-editor-modal" role="dialog" aria-modal="true" aria-label="${escAttr(title)}">
@@ -2997,25 +3159,6 @@
               <input id="oauth-bridge-field-apiKey" class="field" type="password" value="${escAttr(editor.apiKey || "")}" data-oauth-field="apiKey" placeholder="${isEdit ? escAttr(`当前已配置 ${editor.apiKeyHint || ""}，留空保持不变`) : "输入或生成一个本地密钥"}" autocomplete="new-password" />
               <span class="oauth-bridge-field-hint">密钥仅在本机服务之间使用，不会写入模型请求日志；编辑时留空保持当前密钥。</span>
             </div>
-            <div class="oauth-bridge-form-grid">
-              <div class="form-field">
-                <label for="oauth-bridge-field-ccSwitchProviderId">CC Switch 供应商 ID</label>
-                <input id="oauth-bridge-field-ccSwitchProviderId" class="field" type="text" value="${escAttr(editor.ccSwitchProviderId || "")}" data-oauth-field="ccSwitchProviderId" placeholder="例如 chatgpt-plus-oauth" autocomplete="off" />
-              </div>
-              <div class="form-field">
-                <label for="oauth-bridge-field-ccSwitchProviderName">CC Switch 供应商名称</label>
-                <input id="oauth-bridge-field-ccSwitchProviderName" class="field" type="text" value="${escAttr(editor.ccSwitchProviderName || "")}" data-oauth-field="ccSwitchProviderName" autocomplete="off" />
-              </div>
-            </div>
-            <div class="form-field">
-              <label for="oauth-bridge-field-ccSwitchAppType">CC Switch 目标应用</label>
-              <select id="oauth-bridge-field-ccSwitchAppType" class="field" data-oauth-field="ccSwitchAppType" autocomplete="off">
-                <option value="codex" ${editorAppType === "codex" ? "selected" : ""}>Codex</option>
-                <option value="claude-desktop" ${editorAppType === "claude-desktop" ? "selected" : ""}>Claude Desktop（CC Switch 第二个 Claude）</option>
-                <option value="claude" ${editorAppType === "claude" ? "selected" : ""}>Claude Code</option>
-              </select>
-              <span class="oauth-bridge-field-hint">Claude Desktop 桥接供应商默认只配置，不会自动启用或切换当前供应商。</span>
-            </div>
             <label class="oauth-bridge-check">
               <input type="checkbox" data-oauth-field="autoStart" ${editor.autoStart ? "checked" : ""} />
               <span>登录后自动启动桥接服务</span>
@@ -3048,8 +3191,7 @@
           </form>
           <div class="modal-footer">
             <button class="ghost-btn" data-action="oauthBridgeCloseEditor">取消</button>
-            ${applyButton}
-            <button class="primary-btn" data-action="oauthBridgeSubmitEditor" data-apply="false">${isEdit ? "保存" : "添加并启动"}</button>
+            <button class="primary-btn" data-action="oauthBridgeSubmitEditor">${isEdit ? "保存" : "添加并启动"}</button>
           </div>
         </div>
       </div>
@@ -3065,7 +3207,7 @@
     });
   }
 
-  function submitOAuthBridgeEditor(applyToCCSwitch = false) {
+  function submitOAuthBridgeEditor() {
     if (!oauthBridgeEditor) return;
     syncOAuthBridgeEditorFromForm();
     const editor = oauthBridgeEditor;
@@ -3104,11 +3246,30 @@
       autoStart: Boolean(editor.autoStart),
       defaultModel: String(editor.defaultModel || "").trim(),
       upstreamBaseUrl: String(editor.upstreamBaseUrl || "").trim(),
-      ccSwitchProviderId: String(editor.ccSwitchProviderId || "").trim(),
-      ccSwitchProviderName: String(editor.ccSwitchProviderName || "").trim(),
-      ccSwitchAppType: String(editor.ccSwitchAppType || "codex").trim(),
-      applyToCCSwitch: Boolean(applyToCCSwitch),
     });
+  }
+
+  function syncOAuthBridgeMappingEditorFromForm() {
+    if (!oauthBridgeMappingEditor) return;
+    document.querySelectorAll("[data-oauth-mapping-field]").forEach((element) => {
+      const field = element.dataset.oauthMappingField;
+      if (field) oauthBridgeMappingEditor[field] = element.value;
+    });
+  }
+
+  function submitOAuthBridgeMapping() {
+    if (!oauthBridgeMappingEditor) return;
+    syncOAuthBridgeMappingEditorFromForm();
+    const editor = oauthBridgeMappingEditor;
+    const appType = String(editor.appType || "").trim();
+    const serviceId = String(editor.serviceId || "").trim();
+    const providerName = String(editor.providerName || "").trim();
+    const providerId = String(editor.providerId || "").trim();
+    if (!appType) { toast("请选择 CC Switch 应用", "error"); return; }
+    if (!serviceId) { toast("请选择桥接服务", "error"); return; }
+    if (!providerName) { toast("请输入供应商名称", "error"); return; }
+    document.querySelectorAll('[data-action="oauthBridgeSubmitMapping"]').forEach((button) => { button.disabled = true; });
+    send("oauthBridgeAddMapping", { appType, serviceId, providerName, providerId });
   }
 
   function renderNativeRoutePage() {
@@ -5628,6 +5789,10 @@
       root.innerHTML = renderOAuthBridgeEditorModal();
       return;
     }
+    if (oauthBridgeMappingEditor) {
+      root.innerHTML = renderOAuthBridgeMappingModal();
+      return;
+    }
     if (localModal) {
       root.innerHTML = renderLocalModal();
       return;
@@ -6251,17 +6416,17 @@
     if (localModal === "deleteOAuthBridge") {
       const service = (state.oauthBridge?.services || []).find((item) => item.id === oauthBridgeDeleteId);
       const name = service?.name || oauthBridgeDeleteId || "未命名桥接服务";
-      const current = Boolean(service?.linkedProviderCurrent);
+      const mappedCount = (service?.mappedApplications || []).length;
       return `
         <div class="modal-backdrop">
           <div class="modal-card small">
             <div class="modal-header"><div class="modal-title">删除桥接服务</div><button class="icon-btn" data-action="oauthBridgeCloseDelete">${icons.x}</button></div>
             <div class="modal-body">
-              <div class="cap-desc">确认删除桥接服务“${esc(name)}”？该操作会停止服务并删除本地配置与 LaunchAgent。${current ? "当前 CC Switch 正在使用该供应商，请先切换到其他供应商后再删除。" : "由该服务创建且未被使用的 CC Switch 供应商也会一并移除。"}</div>
+              <div class="cap-desc">确认删除桥接服务“${esc(name)}”？该操作会停止服务并删除本地配置与 LaunchAgent。${mappedCount ? `仍有 ${mappedCount} 个 CC Switch 供应商映射引用该服务，请先在 CC Switch 中移除映射后再删除。` : "该服务当前没有 CC Switch 映射，将只删除桥接服务本身。"}</div>
             </div>
             <div class="modal-footer">
               <button class="ghost-btn" data-action="oauthBridgeCloseDelete">取消</button>
-              <button class="ghost-btn danger" data-action="oauthBridgeConfirmDelete" data-service-id="${escAttr(oauthBridgeDeleteId || "")}" ${current ? "disabled" : ""}>删除桥接服务</button>
+              <button class="ghost-btn danger" data-action="oauthBridgeConfirmDelete" data-service-id="${escAttr(oauthBridgeDeleteId || "")}" ${mappedCount ? "disabled" : ""}>删除桥接服务</button>
             </div>
           </div>
         </div>
@@ -8568,23 +8733,47 @@
         renderModal();
         break;
       case "oauthBridgeSubmitEditor":
-        submitOAuthBridgeEditor(target.dataset.apply === "true");
+        submitOAuthBridgeEditor();
+        break;
+      case "oauthBridgeSelectApp":
+        oauthBridgeSelectedAppType = target.dataset.appType || "";
+        renderMain();
+        break;
+      case "oauthBridgeOpenMapping": {
+        const appType = target.dataset.appType || oauthBridgeSelectedApp(state.oauthBridge || {})?.appType || "codex";
+        const editor = oauthBridgeMappingDefaultEditor(appType);
+        if (!editor) {
+          toast("请先添加桥接服务", "error");
+          break;
+        }
+        oauthBridgeMappingEditor = editor;
+        renderModal();
+        setTimeout(() => $("#oauth-mapping-name")?.focus(), 0);
+        break;
+      }
+      case "oauthBridgeCloseMapping":
+        oauthBridgeMappingEditor = null;
+        renderModal();
+        break;
+      case "oauthBridgeSubmitMapping":
+        submitOAuthBridgeMapping();
         break;
       case "oauthBridgeStartService":
       case "oauthBridgeStopService":
       case "oauthBridgeRestartService":
       case "oauthBridgeRefreshModels":
-      case "oauthBridgeRefreshOAuth":
-      case "oauthBridgeSyncProvider": {
+      case "oauthBridgeRefreshOAuth": {
         const serviceId = target.dataset.serviceId || "";
         if (!serviceId) break;
         send(action, { serviceId });
         break;
       }
       case "oauthBridgeSwitchProvider": {
+        const appType = target.dataset.appType || "";
         const providerId = target.dataset.providerId || "";
-        if (!providerId) break;
+        if (!appType || !providerId) break;
         send("oauthBridgeSwitchProvider", {
+          appType,
           providerId,
           forceRestart: target.dataset.force === "true",
         });
