@@ -2591,6 +2591,14 @@
     return "neutral";
   }
 
+  function oauthBridgeAppTypeLabel(appType) {
+    switch (String(appType || "codex")) {
+      case "claude-desktop": return "Claude Desktop";
+      case "claude": return "Claude Code";
+      default: return "Codex";
+    }
+  }
+
   function oauthBridgeRandomKey() {
     const bytes = new Uint8Array(8);
     if (window.crypto?.getRandomValues) {
@@ -2638,6 +2646,7 @@
       upstreamBaseUrl: template.upstreamBaseUrl || "https://api.openai.com/v1",
       ccSwitchProviderId: providerID,
       ccSwitchProviderName: name,
+      ccSwitchAppType: "codex",
       launchAgentLabel: "",
       stdoutPath: "",
       stderrPath: "",
@@ -2660,6 +2669,7 @@
       upstreamBaseUrl: service.upstreamBaseUrl || "https://api.openai.com/v1",
       ccSwitchProviderId: service.ccSwitchProviderId || "",
       ccSwitchProviderName: service.ccSwitchProviderName || service.name || "",
+      ccSwitchAppType: service.ccSwitchAppType || "codex",
       launchAgentLabel: service.launchAgentLabel || "",
       stdoutPath: service.stdoutPath || "",
       stderrPath: service.stderrPath || "",
@@ -2726,6 +2736,9 @@
     const running = Boolean(service.running);
     const authenticated = Boolean(service.authenticated);
     const linkedProviderID = service.linkedProviderId || service.ccSwitchProviderId || "";
+    const appType = service.ccSwitchAppType || "codex";
+    const appLabel = oauthBridgeAppTypeLabel(appType);
+    const isCodexTarget = appType === "codex";
     const logOpen = oauthBridgeLogTarget?.serviceId === service.id;
     const warning = (service.error && service.loaded) || service.oauthError || "";
     const modelItems = models.map((model) => `
@@ -2759,7 +2772,7 @@
           <div><span>OAuth 到期</span><strong>${esc(service.oauthExpiresAt ? oauthBridgeTime(service.oauthExpiresAt) : "未获取")}</strong></div>
           <div><span>模型数量</span><strong>${models.length}</strong></div>
           <div><span>本地密钥</span><strong>${esc(service.apiKeyConfigured ? (service.apiKeyHint || "已配置") : "未配置")}</strong></div>
-          <div><span>CC Switch 供应商</span><strong>${esc(service.linkedProviderName || service.ccSwitchProviderName || "未关联")}</strong></div>
+          <div><span>CC Switch 应用</span><strong>${esc(appLabel)} · ${esc(service.linkedProviderName || service.ccSwitchProviderName || "未关联")}</strong></div>
           <div><span>健康状态</span><strong>${service.reachable ? "端口正常" : (service.error || "不可达")}</strong></div>
         </div>
         ${models.length ? `
@@ -2774,11 +2787,11 @@
           <button class="ghost-btn compact" data-action="oauthBridgeRefreshModels" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新模型</button>
           <button class="ghost-btn compact" data-action="oauthBridgeRefreshOAuth" data-service-id="${escAttr(service.id)}" ${busy || !running ? "disabled" : ""}>刷新 OAuth</button>
           <button class="ghost-btn compact ${logOpen ? "active" : ""}" data-action="oauthBridgeLoadLogs" data-service-id="${escAttr(service.id)}" data-stream="stdout">桥接日志</button>
-          ${service.linkedProviderExists ? `
+          ${service.linkedProviderExists ? (isCodexTarget ? `
             <button class="primary-btn compact" data-action="oauthBridgeSwitchProvider" data-provider-id="${escAttr(linkedProviderID)}" data-force="${service.linkedProviderCurrent ? "true" : "false"}" ${busy ? "disabled" : ""} title="${service.linkedProviderCurrent ? "重启 CC Switch 并应用当前桥接配置" : "切换 CC Switch 到该桥接供应商"}">
               ${service.linkedProviderCurrent ? "应用配置" : "切换到该供应商"}
             </button>
-          ` : (service.ccSwitchProviderId ? `<button class="ghost-btn compact" data-action="oauthBridgeSyncProvider" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>同步到 CC Switch</button>` : "")}
+          ` : `<span class="oauth-bridge-badge ${service.linkedProviderCurrent ? "accent" : "neutral"}">${service.linkedProviderCurrent ? "供应商已启用" : "默认未启用 · 请在 CC Switch 中启用"}</span>`) : (service.ccSwitchProviderId ? `<button class="ghost-btn compact" data-action="oauthBridgeSyncProvider" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>同步到 CC Switch</button>` : "")}
           <button class="ghost-btn compact" data-action="oauthBridgeEdit" data-service-id="${escAttr(service.id)}">编辑</button>
           <button class="ghost-btn compact danger" data-action="oauthBridgeDelete" data-service-id="${escAttr(service.id)}" ${busy ? "disabled" : ""}>删除</button>
         </div>
@@ -2793,7 +2806,7 @@
       <div class="oauth-bridge-section-head">
         <div>
           <h2>CC Switch 供应商</h2>
-          <p>从当前管理页直接切换 Codex 的 CC Switch 供应商，切换时会短暂重启 CC Switch。</p>
+          <p>Codex 供应商可从当前管理页直接切换并短暂重启 CC Switch；Claude 目标应用的桥接供应商默认只配置，不自动启用。</p>
         </div>
         <span class="oauth-bridge-section-meta">本地代理端口 ${esc(ccSwitch.proxyPort || 15721)}</span>
       </div>
@@ -2943,7 +2956,8 @@
     if (!editor) return "";
     const isEdit = editor.mode === "edit";
     const title = isEdit ? "编辑桥接服务" : "添加桥接服务";
-    const applyButton = isEdit && editor.ccSwitchProviderId
+    const editorAppType = editor.ccSwitchAppType || "codex";
+    const applyButton = isEdit && editor.ccSwitchProviderId && editorAppType === "codex"
       ? `<button class="primary-btn" data-action="oauthBridgeSubmitEditor" data-apply="true">保存并应用</button>`
       : "";
     return `
@@ -2992,6 +3006,15 @@
                 <label for="oauth-bridge-field-ccSwitchProviderName">CC Switch 供应商名称</label>
                 <input id="oauth-bridge-field-ccSwitchProviderName" class="field" type="text" value="${escAttr(editor.ccSwitchProviderName || "")}" data-oauth-field="ccSwitchProviderName" autocomplete="off" />
               </div>
+            </div>
+            <div class="form-field">
+              <label for="oauth-bridge-field-ccSwitchAppType">CC Switch 目标应用</label>
+              <select id="oauth-bridge-field-ccSwitchAppType" class="field" data-oauth-field="ccSwitchAppType" autocomplete="off">
+                <option value="codex" ${editorAppType === "codex" ? "selected" : ""}>Codex</option>
+                <option value="claude-desktop" ${editorAppType === "claude-desktop" ? "selected" : ""}>Claude Desktop（CC Switch 第二个 Claude）</option>
+                <option value="claude" ${editorAppType === "claude" ? "selected" : ""}>Claude Code</option>
+              </select>
+              <span class="oauth-bridge-field-hint">Claude Desktop 桥接供应商默认只配置，不会自动启用或切换当前供应商。</span>
             </div>
             <label class="oauth-bridge-check">
               <input type="checkbox" data-oauth-field="autoStart" ${editor.autoStart ? "checked" : ""} />
@@ -3083,6 +3106,7 @@
       upstreamBaseUrl: String(editor.upstreamBaseUrl || "").trim(),
       ccSwitchProviderId: String(editor.ccSwitchProviderId || "").trim(),
       ccSwitchProviderName: String(editor.ccSwitchProviderName || "").trim(),
+      ccSwitchAppType: String(editor.ccSwitchAppType || "codex").trim(),
       applyToCCSwitch: Boolean(applyToCCSwitch),
     });
   }

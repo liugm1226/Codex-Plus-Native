@@ -30,6 +30,7 @@
         const service = {
           id: "chatgpt-plus-oauth",
           name: "ChatGPT Plus OAuth",
+          ccSwitchAppType: "codex",
           host: "127.0.0.1",
           port: 15722,
           url: "http://127.0.0.1:15722/v1",
@@ -89,12 +90,27 @@
           linkedProviderId: "chatgpt-plus-oauth-2",
           linkedProviderName: "备用 OAuth 桥接",
         };
+        const claudeDesktopService = {
+          ...service,
+          id: "chatgpt-plus-oauth-claude-desktop",
+          name: "ChatGPT Plus OAuth · Claude Desktop",
+          port: 15724,
+          url: "http://127.0.0.1:15724/v1",
+          ccSwitchProviderId: "chatgpt-plus-oauth-claude-desktop",
+          ccSwitchProviderName: "ChatGPT Plus OAuth",
+          ccSwitchAppType: "claude-desktop",
+          linkedProviderExists: true,
+          linkedProviderCurrent: false,
+          linkedProviderKeyHealthy: true,
+          linkedProviderId: "chatgpt-plus-oauth-claude-desktop",
+          linkedProviderName: "ChatGPT Plus OAuth",
+        };
         const oauthBridge = {
           loaded: true,
           refreshing: false,
           operation: "",
           error: "",
-          services: [service, stoppedService],
+          services: [service, stoppedService, claudeDesktopService],
           ccSwitch: {
             running: true,
             proxyPort: 15721,
@@ -140,9 +156,12 @@
         await wait(40);
         checks.refreshSent = sent.some((message) => message.action === "oauthBridgeRefresh");
         checks.pageHeading = document.querySelector(".oauth-bridge-page h1")?.textContent === "OAuth 桥接";
-        checks.serviceCards = document.querySelectorAll(".oauth-bridge-card[data-service-id]").length === 2;
+        checks.serviceCards = document.querySelectorAll(".oauth-bridge-card[data-service-id]").length === 3;
         checks.runningBadge = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth"]')?.textContent.includes("运行中") === true;
         checks.currentProviderBadge = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth"]')?.textContent.includes("CC Switch 当前") === true;
+        checks.claudeDesktopServiceCard = document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth-claude-desktop"]')?.textContent.includes("Claude Desktop") === true &&
+          document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth-claude-desktop"]')?.textContent.includes("默认未启用") === true &&
+          document.querySelector('.oauth-bridge-card[data-service-id="chatgpt-plus-oauth-claude-desktop"] [data-action="oauthBridgeSwitchProvider"]') === null;
         checks.providerRows = document.querySelectorAll(".oauth-bridge-provider-row").length === 3;
         checks.officialSwitchDisabled = document.querySelector('[data-action="oauthBridgeSwitchProvider"][data-provider-id="codex-official"]')?.disabled === true;
         const refreshButton = document.querySelector('.oauth-bridge-page .native-route-header-actions [data-action="oauthBridgeRefresh"]');
@@ -191,9 +210,16 @@
         await wait(20);
         checks.editorClosedAfterSuccess = !document.querySelector(".oauth-bridge-editor-modal");
 
+        document.querySelector('[data-action="oauthBridgeEdit"][data-service-id="chatgpt-plus-oauth-claude-desktop"]')?.click();
+        await wait(20);
+        checks.claudeDesktopEditor = document.querySelector("#oauth-bridge-field-ccSwitchAppType")?.value === "claude-desktop" &&
+          document.querySelector('[data-action="oauthBridgeSubmitEditor"][data-apply="true"]') === null;
+        document.querySelector('[data-action="oauthBridgeCloseEditor"]')?.click();
+        await wait(20);
+
         document.querySelector('[data-action="oauthBridgeAdd"]')?.click();
         await wait(20);
-        checks.addDefaults = document.querySelector("#oauth-bridge-field-port")?.value === "15724" && document.querySelector("#oauth-bridge-field-ccSwitchProviderId")?.value === "chatgpt-plus-oauth-3";
+        checks.addDefaults = document.querySelector("#oauth-bridge-field-port")?.value === "15725" && document.querySelector("#oauth-bridge-field-ccSwitchProviderId")?.value === "chatgpt-plus-oauth-3";
         document.querySelector('[data-action="oauthBridgeGenerateKey"]')?.click();
         const generatedKey = document.querySelector("#oauth-bridge-field-apiKey")?.value || "";
         checks.generatedKey = generatedKey.startsWith("local-chatgpt-plus-oauth-") && generatedKey.length > 24;

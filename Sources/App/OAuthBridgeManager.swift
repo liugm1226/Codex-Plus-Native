@@ -35,11 +35,13 @@ struct OAuthBridgeServiceConfig: Codable, Equatable, Identifiable {
     var ccSwitchProviderName: String
     var cachedModels: [OAuthBridgeModelInfo]
     var modelsUpdatedAt: Double?
+    var ccSwitchAppType: String? = nil
 }
 
 struct OAuthBridgeServiceView: Codable, Equatable, Identifiable {
     var id: String
     var name: String
+    var ccSwitchAppType: String
     var host: String
     var port: Int
     var url: String
@@ -208,12 +210,21 @@ private struct OAuthBridgeLiveStatus {
 
 private struct CCSwitchProviderRecord {
     var id: String
+    var appType: String
     var name: String
     var category: String
     var isCurrent: Bool
     var settings: [String: Any]
+    var meta: [String: Any]
 
     var authKey: String {
+        if appType == "claude" || appType == "claude-desktop" {
+            let env = settings["env"] as? [String: Any]
+            let value = (env?["ANTHROPIC_AUTH_TOKEN"] as? String)
+                ?? (env?["ANTHROPIC_API_KEY"] as? String)
+                ?? ""
+            return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         let auth = settings["auth"] as? [String: Any]
         return (auth?["OPENAI_API_KEY"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -223,19 +234,56 @@ private struct CCSwitchProviderRecord {
     }
 
     var baseURL: String {
-        OAuthBridgeManager.parseTOMLValue(configText, section: "model_providers.custom", key: "base_url") ?? ""
+        if appType == "claude" || appType == "claude-desktop" {
+            let env = settings["env"] as? [String: Any]
+            return (env?["ANTHROPIC_BASE_URL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return OAuthBridgeManager.parseTOMLValue(configText, section: "model_providers.custom", key: "base_url") ?? ""
     }
 
     var model: String {
-        OAuthBridgeManager.parseTOMLValue(configText, section: "", key: "model") ?? ""
+        if appType == "claude" || appType == "claude-desktop" {
+            let env = settings["env"] as? [String: Any]
+            if let value = env?["ANTHROPIC_MODEL"] as? String, !value.isEmpty { return value }
+            if appType == "claude-desktop",
+               let routes = meta["claudeDesktopModelRoutes"] as? [String: Any],
+               let route = routes["claude-sonnet-5"] as? [String: Any],
+               let value = route["model"] as? String {
+                return value
+            }
+            return ""
+        }
+        return OAuthBridgeManager.parseTOMLValue(configText, section: "", key: "model") ?? ""
     }
 
     var models: [OAuthBridgeModelInfo] {
-        OAuthBridgeManager.parseModelCatalog(settings)
+        let parsed = OAuthBridgeManager.parseModelCatalog(settings)
+        if !parsed.isEmpty { return parsed }
+        guard appType == "claude-desktop",
+              let routes = meta["claudeDesktopModelRoutes"] as? [String: Any] else { return [] }
+        var seen = Set<String>()
+        var result: [OAuthBridgeModelInfo] = []
+        for route in routes.values {
+            guard let item = route as? [String: Any],
+                  let model = item["model"] as? String,
+                  !model.isEmpty,
+                  seen.insert(model).inserted else { continue }
+            result.append(OAuthBridgeModelInfo(
+                model: model,
+                displayName: (item["labelOverride"] as? String) ?? model,
+                contextWindow: nil,
+                inputModalities: ["text", "image"],
+                reasoningLevels: [],
+                defaultReasoningLevel: nil,
+                supportsParallelToolCalls: true
+            ))
+        }
+        return result
     }
 }
 
 final class OAuthBridgeManager {
+    static let supportedCCSwitchAppTypes: Set<String> = ["codex", "claude", "claude-desktop"]
     private let queue = DispatchQueue(label: "local.chatgpt.plus.oauth-bridge.manager", qos: .userInitiated)
     private let servicesFileURL: URL
     private let bridgeConfigDirectory: URL
@@ -248,6 +296,11 @@ final class OAuthBridgeManager {
     private var refreshInFlight = false
     private(set) var snapshot: OAuthBridgeSnapshot = .empty
     var onChange: (() -> Void)?
+
+    static func normalizedCCSwitchAppType(_ raw: String?) -> String {
+        let value = String(raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return supportedCCSwitchAppTypes.contains(value) ? value : "codex"
+    }
 
     init() {
         let fileManager = FileManager.default
@@ -315,7 +368,9 @@ final class OAuthBridgeManager {
                 self.services = currentServices
 
                 if !service.ccSwitchProviderId.isEmpty {
-                    let existingProvider = try self.loadCCSwitchProviders().first(where: { $0.id == service.ccSwitchProviderId })
+                    let targetAppType = self.ccSwitchAppType(for: service)
+                    let existingProvider = try self.loadCCSwitchProviders(appType: targetAppType)
+                        .first(where: { $0.id == service.ccSwitchProviderId })
                     var models = service.cachedModels
                     if models.isEmpty, let existingModels = existingProvider?.models, !existingModels.isEmpty {
                         models = existingModels
@@ -330,7 +385,9 @@ final class OAuthBridgeManager {
                     try self.restartServiceInternal(service)
                 }
 
-                if payload["applyToCCSwitch"] as? Bool == true, !service.ccSwitchProviderId.isEmpty {
+                if payload["applyToCCSwitch"] as? Bool == true,
+                   !service.ccSwitchProviderId.isEmpty,
+                   self.ccSwitchAppType(for: service) == "codex" {
                     try self.switchCCSwitchProviderInternal(
                         targetProviderId: service.ccSwitchProviderId,
                         forceRestart: true,
@@ -356,16 +413,17 @@ final class OAuthBridgeManager {
                 guard let service = currentServices.first(where: { $0.id == serviceID }) else {
                     throw OAuthBridgeError("找不到要删除的桥接服务")
                 }
-                let providers = try self.loadCCSwitchProviders()
+                let targetAppType = self.ccSwitchAppType(for: service)
+                let providers = try self.loadCCSwitchProviders(appType: targetAppType)
                 if let provider = self.linkedProvider(for: service, providers: providers), provider.isCurrent {
                     throw OAuthBridgeError("当前 CC Switch 正在使用该桥接供应商，请先切换到其他供应商再删除")
                 }
                 try? self.stopServiceInternal(service, ignoreFailure: true)
                 if !service.ccSwitchProviderId.isEmpty,
                    let provider = providers.first(where: { $0.id == service.ccSwitchProviderId }),
-                   Self.normalizedURL(provider.baseURL) == Self.normalizedURL(self.serviceURL(service).absoluteString) {
+                   self.providerMatchesService(provider, service: service) {
                     _ = try self.backupCCSwitchState(reason: "delete-bridge-provider")
-                    try self.deleteCCSwitchProvider(providerID: provider.id)
+                    try self.deleteCCSwitchProvider(providerID: provider.id, appType: targetAppType)
                 }
                 try? FileManager.default.removeItem(at: self.bridgeConfigURL(for: service))
                 try? FileManager.default.removeItem(at: self.launchAgentPlistURL(for: service))
@@ -423,7 +481,8 @@ final class OAuthBridgeManager {
                 try self.saveServices(currentServices)
                 self.services = currentServices
                 if !service.ccSwitchProviderId.isEmpty {
-                    let provider = try self.loadCCSwitchProviders().first(where: { $0.id == service.ccSwitchProviderId })
+                    let provider = try self.loadCCSwitchProviders(appType: self.ccSwitchAppType(for: service))
+                        .first(where: { $0.id == service.ccSwitchProviderId })
                     try self.upsertProvider(for: service, models: models, existing: provider)
                 }
                 let next = self.buildSnapshot(services: self.services, log: nil)
@@ -463,7 +522,8 @@ final class OAuthBridgeManager {
                     throw OAuthBridgeError("找不到桥接服务")
                 }
                 try self.writeServiceConfigFiles(service)
-                let provider = try self.loadCCSwitchProviders().first(where: { $0.id == service.ccSwitchProviderId })
+                let provider = try self.loadCCSwitchProviders(appType: self.ccSwitchAppType(for: service))
+                    .first(where: { $0.id == service.ccSwitchProviderId })
                 try self.upsertProvider(for: service, models: service.cachedModels, existing: provider)
                 self.services = currentServices
                 self.publish(self.buildSnapshot(services: currentServices, log: nil), completion: completion)
@@ -694,6 +754,13 @@ final class OAuthBridgeManager {
         let defaultModelInput = ((payload["defaultModel"] as? String) ?? existing?.defaultModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let defaultModel = defaultModelInput.isEmpty ? (existing?.cachedModels.first?.model ?? "gpt-6.3-astra") : defaultModelInput
 
+        let rawAppType = ((payload["ccSwitchAppType"] as? String) ?? existing?.ccSwitchAppType ?? "codex")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ccSwitchAppType = rawAppType.isEmpty ? "codex" : rawAppType
+        guard Self.supportedCCSwitchAppTypes.contains(ccSwitchAppType) else {
+            throw OAuthBridgeError("不支持的 CC Switch 目标应用：\(ccSwitchAppType)")
+        }
+
         var upstreamBaseUrl = ((payload["upstreamBaseUrl"] as? String) ?? existing?.upstreamBaseUrl ?? "https://api.openai.com/v1")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         while upstreamBaseUrl.hasSuffix("/") { upstreamBaseUrl.removeLast() }
@@ -710,12 +777,17 @@ final class OAuthBridgeManager {
                   !providerID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }) else {
                 throw OAuthBridgeError("CC Switch 供应商 ID 无效")
             }
-            if let conflict = allServices.first(where: { $0.id != existing?.id && $0.ccSwitchProviderId == providerID }) {
+            if let conflict = allServices.first(where: {
+                $0.id != existing?.id
+                    && $0.ccSwitchProviderId == providerID
+                    && Self.normalizedCCSwitchAppType($0.ccSwitchAppType) == ccSwitchAppType
+            }) {
                 throw OAuthBridgeError("CC Switch 供应商 ID 已被桥接服务“\(conflict.name)”使用")
             }
-            if let provider = try? loadCCSwitchProviders().first(where: { $0.id == providerID }) {
+            if let provider = try? loadCCSwitchProviders(appType: ccSwitchAppType).first(where: { $0.id == providerID }) {
                 let sameAsExisting = existing?.ccSwitchProviderId == providerID
                 let sameEndpoint = Self.normalizedURL(provider.baseURL) == Self.normalizedURL("http://\(host):\(port)/v1")
+                    || Self.normalizedURL(provider.baseURL) == Self.normalizedURL("http://\(host):\(port)")
                 if !sameAsExisting && !sameEndpoint {
                     throw OAuthBridgeError("CC Switch 中已存在供应商 ID“\(providerID)”，请更换 ID")
                 }
@@ -743,7 +815,8 @@ final class OAuthBridgeManager {
             ccSwitchProviderId: providerID,
             ccSwitchProviderName: providerName,
             cachedModels: cachedModels,
-            modelsUpdatedAt: existing?.modelsUpdatedAt
+            modelsUpdatedAt: existing?.modelsUpdatedAt,
+            ccSwitchAppType: ccSwitchAppType
         )
     }
 
@@ -1016,23 +1089,34 @@ final class OAuthBridgeManager {
     ) -> OAuthBridgeSnapshot {
         let proxyPort = (try? readCCSwitchProxyPort()) ?? 15721
         let ccSwitchStatus = readCCSwitchProxyStatus(port: proxyPort)
-        var providers = (try? loadCCSwitchProviders()) ?? []
+        let targetAppTypes = Set(["codex"] + services.map { Self.normalizedCCSwitchAppType($0.ccSwitchAppType) })
+        var providerBuckets: [String: [CCSwitchProviderRecord]] = [:]
+        for targetAppType in targetAppTypes {
+            providerBuckets[targetAppType] = (try? loadCCSwitchProviders(appType: targetAppType)) ?? []
+        }
+        var providers = providerBuckets["codex"] ?? []
 
         if ccSwitchStatus.running {
             for service in services where !service.ccSwitchProviderId.isEmpty {
-                guard let index = providers.firstIndex(where: { $0.id == service.ccSwitchProviderId }),
-                      providers[index].isCurrent || ccSwitchStatus.currentProviderId == service.ccSwitchProviderId,
-                      providers[index].authKey != service.apiKey,
-                      Self.normalizedURL(providers[index].baseURL) == Self.normalizedURL(serviceURL(service).absoluteString) else {
+                let targetAppType = ccSwitchAppType(for: service)
+                guard let bucket = providerBuckets[targetAppType],
+                      let index = bucket.firstIndex(where: { $0.id == service.ccSwitchProviderId }),
+                      bucket[index].isCurrent || (targetAppType == "codex" && ccSwitchStatus.currentProviderId == service.ccSwitchProviderId),
+                      bucket[index].authKey != service.apiKey,
+                      providerMatchesService(bucket[index], service: service) else {
                     continue
                 }
                 do {
                     try Self.updateProviderAuthKey(
                         databasePath: ccSwitchDBURL.path,
                         providerID: service.ccSwitchProviderId,
+                        appType: targetAppType,
                         apiKey: service.apiKey
                     )
-                    providers = try loadCCSwitchProviders()
+                    providerBuckets[targetAppType] = try loadCCSwitchProviders(appType: targetAppType)
+                    if targetAppType == "codex" {
+                        providers = providerBuckets[targetAppType] ?? []
+                    }
                 } catch {
                     // Keep the stale provider visible; the next explicit refresh or switch repairs it.
                 }
@@ -1041,7 +1125,8 @@ final class OAuthBridgeManager {
 
         let serviceViews = services.map { service -> OAuthBridgeServiceView in
             let launchd = self.launchdState(label: service.launchAgentLabel)
-            let linked = self.linkedProvider(for: service, providers: providers)
+            let targetAppType = self.ccSwitchAppType(for: service)
+            let linked = self.linkedProvider(for: service, providers: providerBuckets[targetAppType] ?? [])
             let live: OAuthBridgeLiveStatus?
             if launchd.loaded {
                 live = try? self.fetchLiveStatus(for: service)
@@ -1058,11 +1143,13 @@ final class OAuthBridgeManager {
                 serviceError = "本地端口未响应"
             }
             let linkedExists = linked != nil
-            let linkedCurrent = linked?.isCurrent == true || (ccSwitchStatus.currentProviderId == service.ccSwitchProviderId && !service.ccSwitchProviderId.isEmpty)
+            let linkedCurrent = linked?.isCurrent == true
+                || (targetAppType == "codex" && ccSwitchStatus.currentProviderId == service.ccSwitchProviderId && !service.ccSwitchProviderId.isEmpty)
             let keyHealthy = linked.map { $0.authKey == service.apiKey } ?? false
             return OAuthBridgeServiceView(
                 id: service.id,
                 name: service.name,
+                ccSwitchAppType: targetAppType,
                 host: service.host,
                 port: service.port,
                 url: self.serviceURL(service).absoluteString,
@@ -1149,8 +1236,7 @@ final class OAuthBridgeManager {
            let provider = providers.first(where: { $0.id == service.ccSwitchProviderId }) {
             return provider
         }
-        let targetURL = Self.normalizedURL(serviceURL(service).absoluteString)
-        return providers.first(where: { Self.normalizedURL($0.baseURL) == targetURL })
+        return providers.first(where: { providerMatchesService($0, service: service) })
     }
 
     private func publish(_ next: OAuthBridgeSnapshot, completion: ((Error?) -> Void)?) {
@@ -1207,13 +1293,14 @@ final class OAuthBridgeManager {
         ccSwitchDirectory.appendingPathComponent("settings.json", isDirectory: false)
     }
 
-    private func loadCCSwitchProviders() throws -> [CCSwitchProviderRecord] {
+    private func loadCCSwitchProviders(appType: String = "codex") throws -> [CCSwitchProviderRecord] {
+        let normalizedAppType = Self.normalizedCCSwitchAppType(appType)
         let database = try Self.openDatabase(ccSwitchDBURL.path)
         defer { sqlite3_close(database) }
         let sql = """
-        SELECT id, name, category, settings_config, is_current
+        SELECT id, name, category, settings_config, meta, is_current
         FROM providers
-        WHERE app_type = 'codex'
+        WHERE app_type = ?
         ORDER BY CASE WHEN sort_index IS NULL THEN 1 ELSE 0 END, sort_index, name COLLATE NOCASE;
         """
         var statement: OpaquePointer?
@@ -1221,20 +1308,25 @@ final class OAuthBridgeManager {
             throw OAuthBridgeError(Self.sqliteMessage(database))
         }
         defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, normalizedAppType, -1, oauthBridgeSQLiteTransient)
         var result: [CCSwitchProviderRecord] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             let id = Self.columnText(statement, 0)
             let name = Self.columnText(statement, 1)
             let category = Self.columnText(statement, 2)
             let settingsJSON = Self.columnText(statement, 3)
-            let isCurrent = sqlite3_column_int(statement, 4) != 0
+            let metaJSON = Self.columnText(statement, 4)
+            let isCurrent = sqlite3_column_int(statement, 5) != 0
             let settings = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8), options: []) as? [String: Any]) ?? [:]
+            let meta = (try? JSONSerialization.jsonObject(with: Data(metaJSON.utf8), options: []) as? [String: Any]) ?? [:]
             result.append(CCSwitchProviderRecord(
                 id: id,
+                appType: normalizedAppType,
                 name: name,
                 category: category,
                 isCurrent: isCurrent,
-                settings: settings
+                settings: settings,
+                meta: meta
             ))
         }
         return result
@@ -1301,19 +1393,117 @@ final class OAuthBridgeManager {
         }
     }
 
+    private func selectedClaudeModels(
+        for service: OAuthBridgeServiceConfig,
+        models: [OAuthBridgeModelInfo]
+    ) -> (primary: OAuthBridgeModelInfo, high: OAuthBridgeModelInfo, fast: OAuthBridgeModelInfo) {
+        let catalog = models.isEmpty ? [fallbackModel(service.defaultModel)] : models
+        let primary = catalog.first(where: { $0.model == service.defaultModel }) ?? catalog[0]
+        let high = catalog.first(where: { $0.model == "gpt-6.3-astra" })
+            ?? catalog.first(where: { $0.model == "gpt-6.2-sol" })
+            ?? catalog.first(where: { $0.model.lowercased().contains("sol") })
+            ?? primary
+        let fast = catalog.first(where: { $0.model == "gpt-6-luna" })
+            ?? catalog.first(where: { $0.model == "gpt-5.6-luna" })
+            ?? catalog.first(where: {
+                let value = $0.model.lowercased()
+                return value.contains("luna") || value.contains("haiku") || value.contains("flash")
+            })
+            ?? primary
+        return (primary, high, fast)
+    }
+
+    private func claudeDesktopMeta(
+        for service: OAuthBridgeServiceConfig,
+        models: [OAuthBridgeModelInfo],
+        existing: CCSwitchProviderRecord?
+    ) -> [String: Any] {
+        let selected = selectedClaudeModels(for: service, models: models)
+        func route(_ model: OAuthBridgeModelInfo) -> [String: Any] {
+            var payload: [String: Any] = [
+                "model": model.model,
+                "labelOverride": model.displayName,
+            ]
+            if let window = model.contextWindow, window >= 1_000_000 {
+                payload["supports1m"] = true
+            }
+            return payload
+        }
+        var meta = existing?.meta ?? [:]
+        meta["claudeDesktopMode"] = "proxy"
+        meta["apiFormat"] = "openai_responses"
+        meta["claudeDesktopModelRoutes"] = [
+            "claude-sonnet-5": route(selected.primary),
+            "claude-opus-5": route(selected.high),
+            "claude-haiku-4-5": route(selected.fast),
+            "claude-fable-5": route(selected.high),
+        ]
+        meta.removeValue(forKey: "providerType")
+        meta.removeValue(forKey: "authBinding")
+        return meta
+    }
+
+    private func claudeCodeSettings(
+        for service: OAuthBridgeServiceConfig,
+        models: [OAuthBridgeModelInfo],
+        existing: CCSwitchProviderRecord?
+    ) -> [String: Any] {
+        let selected = selectedClaudeModels(for: service, models: models)
+        var env = existing?.settings["env"] as? [String: Any] ?? [:]
+        env.removeValue(forKey: "ANTHROPIC_API_KEY")
+        env["ANTHROPIC_BASE_URL"] = serviceBaseURLString(service)
+        env["ANTHROPIC_AUTH_TOKEN"] = service.apiKey
+        env["ANTHROPIC_MODEL"] = selected.primary.model
+        env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = selected.primary.model
+        env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = selected.high.model
+        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = selected.fast.model
+        env["ANTHROPIC_DEFAULT_FABLE_MODEL"] = selected.high.model
+        if let window = selected.primary.contextWindow, window > 0 {
+            let bounded = min(max(window, 100_000), 1_000_000)
+            env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = String(bounded)
+            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = String(bounded)
+        }
+        var settings = existing?.settings ?? [:]
+        settings["env"] = env
+        return settings
+    }
+
     private func upsertProvider(for service: OAuthBridgeServiceConfig, models: [OAuthBridgeModelInfo], existing: CCSwitchProviderRecord?) throws {
         let providerID = service.ccSwitchProviderId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !providerID.isEmpty else { return }
-        var settings = existing?.settings ?? [:]
-        settings["auth"] = ["OPENAI_API_KEY": service.apiKey]
-        settings["config"] = makeCodexConfig(for: service)
+        let targetAppType = ccSwitchAppType(for: service)
         let catalogModels = models.isEmpty ? [fallbackModel(service.defaultModel)] : models
-        settings["modelCatalog"] = ["models": catalogModels.map(Self.modelCatalogDictionary)]
-        let meta: [String: Any] = [
-            "commonConfigEnabled": false,
-            "endpointAutoSelect": true,
-            "apiFormat": "openai_responses",
-        ]
+        var settings: [String: Any]
+        var meta: [String: Any]
+        switch targetAppType {
+        case "claude-desktop":
+            var env = existing?.settings["env"] as? [String: Any] ?? [:]
+            env.removeValue(forKey: "ANTHROPIC_API_KEY")
+            env["ANTHROPIC_BASE_URL"] = serviceBaseURLString(service)
+            env["ANTHROPIC_AUTH_TOKEN"] = service.apiKey
+            settings = existing?.settings ?? [:]
+            settings["env"] = env
+            meta = claudeDesktopMeta(for: service, models: catalogModels, existing: existing)
+        case "claude":
+            settings = claudeCodeSettings(for: service, models: catalogModels, existing: existing)
+            meta = existing?.meta ?? [:]
+            meta["commonConfigEnabled"] = false
+            meta["endpointAutoSelect"] = false
+            meta["apiFormat"] = "openai_responses"
+            meta.removeValue(forKey: "claudeDesktopMode")
+            meta.removeValue(forKey: "claudeDesktopModelRoutes")
+            meta.removeValue(forKey: "providerType")
+        default:
+            settings = existing?.settings ?? [:]
+            settings["auth"] = ["OPENAI_API_KEY": service.apiKey]
+            settings["config"] = makeCodexConfig(for: service)
+            settings["modelCatalog"] = ["models": catalogModels.map(Self.modelCatalogDictionary)]
+            meta = [
+                "commonConfigEnabled": false,
+                "endpointAutoSelect": true,
+                "apiFormat": "openai_responses",
+            ]
+        }
         let settingsData = try JSONSerialization.data(withJSONObject: settings, options: [])
         let metaData = try JSONSerialization.data(withJSONObject: meta, options: [])
         let settingsJSON = String(data: settingsData, encoding: .utf8) ?? "{}"
@@ -1325,7 +1515,7 @@ final class OAuthBridgeManager {
             id, app_type, name, settings_config, website_url, category, created_at,
             sort_index, notes, icon, icon_color, meta, is_current, in_failover_queue,
             cost_multiplier, limit_daily_usd, limit_monthly_usd, provider_type
-        ) VALUES (?, 'codex', ?, ?, 'https://chatgpt.com/', 'custom', ?, NULL, NULL, 'openai', '#10A37F', ?, 0, 0, '1.0', NULL, NULL, NULL)
+        ) VALUES (?, ?, ?, ?, 'https://chatgpt.com/', 'custom', ?, NULL, NULL, 'openai', '#10A37F', ?, 0, 0, '1.0', NULL, NULL, NULL)
         ON CONFLICT(id, app_type) DO UPDATE SET
             name = excluded.name,
             settings_config = excluded.settings_config,
@@ -1341,26 +1531,28 @@ final class OAuthBridgeManager {
         }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, providerID, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(statement, 2, targetAppType, -1, oauthBridgeSQLiteTransient)
         let providerName = service.ccSwitchProviderName.isEmpty ? service.name : service.ccSwitchProviderName
-        sqlite3_bind_text(statement, 2, providerName, -1, oauthBridgeSQLiteTransient)
-        sqlite3_bind_text(statement, 3, settingsJSON, -1, oauthBridgeSQLiteTransient)
-        sqlite3_bind_int64(statement, 4, Int64(Date().timeIntervalSince1970 * 1000))
-        sqlite3_bind_text(statement, 5, metaJSON, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(statement, 3, providerName, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(statement, 4, settingsJSON, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_int64(statement, 5, Int64(Date().timeIntervalSince1970 * 1000))
+        sqlite3_bind_text(statement, 6, metaJSON, -1, oauthBridgeSQLiteTransient)
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw OAuthBridgeError("写入 CC Switch 供应商失败：\(Self.sqliteMessage(database))")
         }
     }
 
-    private func deleteCCSwitchProvider(providerID: String) throws {
+    private func deleteCCSwitchProvider(providerID: String, appType: String = "codex") throws {
         let database = try Self.openDatabase(ccSwitchDBURL.path)
         defer { sqlite3_close(database) }
         var statement: OpaquePointer?
-        let sql = "DELETE FROM providers WHERE app_type = 'codex' AND id = ?;"
+        let sql = "DELETE FROM providers WHERE app_type = ? AND id = ?;"
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw OAuthBridgeError(Self.sqliteMessage(database))
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, providerID, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(statement, 1, Self.normalizedCCSwitchAppType(appType), -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(statement, 2, providerID, -1, oauthBridgeSQLiteTransient)
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw OAuthBridgeError("删除 CC Switch 供应商失败：\(Self.sqliteMessage(database))")
         }
@@ -1459,7 +1651,8 @@ final class OAuthBridgeManager {
     }
 
     private func restoreBridgeProviderAfterRestart(service: OAuthBridgeServiceConfig) throws {
-        let existing = try loadCCSwitchProviders().first(where: { $0.id == service.ccSwitchProviderId })
+        let existing = try loadCCSwitchProviders(appType: ccSwitchAppType(for: service))
+            .first(where: { $0.id == service.ccSwitchProviderId })
         let models = service.cachedModels.isEmpty ? (existing?.models ?? [fallbackModel(service.defaultModel)]) : service.cachedModels
         try upsertProvider(for: service, models: models, existing: existing)
     }
@@ -1561,6 +1754,20 @@ final class OAuthBridgeManager {
 
     // MARK: - Formatting helpers
 
+    private func ccSwitchAppType(for service: OAuthBridgeServiceConfig) -> String {
+        Self.normalizedCCSwitchAppType(service.ccSwitchAppType)
+    }
+
+    private func serviceBaseURLString(_ service: OAuthBridgeServiceConfig) -> String {
+        "http://\(service.host):\(service.port)"
+    }
+
+    private func providerMatchesService(_ provider: CCSwitchProviderRecord, service: OAuthBridgeServiceConfig) -> Bool {
+        let providerURL = Self.normalizedURL(provider.baseURL)
+        return providerURL == Self.normalizedURL(serviceURL(service).absoluteString)
+            || providerURL == Self.normalizedURL(serviceBaseURLString(service))
+    }
+
     private func serviceURL(_ service: OAuthBridgeServiceConfig) -> URL {
         URL(string: "http://\(service.host):\(service.port)/v1")!
     }
@@ -1658,35 +1865,50 @@ final class OAuthBridgeManager {
         return String(cString: pointer)
     }
 
-    private static func updateProviderAuthKey(databasePath: String, providerID: String, apiKey: String) throws {
+    private static func updateProviderAuthKey(
+        databasePath: String,
+        providerID: String,
+        appType: String = "codex",
+        apiKey: String
+    ) throws {
+        let normalizedAppType = normalizedCCSwitchAppType(appType)
         let database = try openDatabase(databasePath)
         defer { sqlite3_close(database) }
-        let selectSQL = "SELECT settings_config FROM providers WHERE app_type='codex' AND id=? LIMIT 1;"
+        let selectSQL = "SELECT settings_config FROM providers WHERE app_type=? AND id=? LIMIT 1;"
         var selectStatement: OpaquePointer?
         guard sqlite3_prepare_v2(database, selectSQL, -1, &selectStatement, nil) == SQLITE_OK, let selectStatement else {
             throw OAuthBridgeError(sqliteMessage(database))
         }
         defer { sqlite3_finalize(selectStatement) }
-        sqlite3_bind_text(selectStatement, 1, providerID, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(selectStatement, 1, normalizedAppType, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(selectStatement, 2, providerID, -1, oauthBridgeSQLiteTransient)
         guard sqlite3_step(selectStatement) == SQLITE_ROW else { return }
         let settingsJSON = columnText(selectStatement, 0)
         guard var settings = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8), options: []) as? [String: Any]) ?? nil else {
             throw OAuthBridgeError("CC Switch 供应商配置解析失败")
         }
-        var auth = settings["auth"] as? [String: Any] ?? [:]
-        if auth["OPENAI_API_KEY"] as? String == apiKey { return }
-        auth["OPENAI_API_KEY"] = apiKey
-        settings["auth"] = auth
+        if normalizedAppType == "claude" || normalizedAppType == "claude-desktop" {
+            var env = settings["env"] as? [String: Any] ?? [:]
+            if env["ANTHROPIC_AUTH_TOKEN"] as? String == apiKey { return }
+            env["ANTHROPIC_AUTH_TOKEN"] = apiKey
+            settings["env"] = env
+        } else {
+            var auth = settings["auth"] as? [String: Any] ?? [:]
+            if auth["OPENAI_API_KEY"] as? String == apiKey { return }
+            auth["OPENAI_API_KEY"] = apiKey
+            settings["auth"] = auth
+        }
         let data = try JSONSerialization.data(withJSONObject: settings, options: [])
         let newJSON = String(data: data, encoding: .utf8) ?? "{}"
-        let updateSQL = "UPDATE providers SET settings_config=? WHERE app_type='codex' AND id=?;"
+        let updateSQL = "UPDATE providers SET settings_config=? WHERE app_type=? AND id=?;"
         var updateStatement: OpaquePointer?
         guard sqlite3_prepare_v2(database, updateSQL, -1, &updateStatement, nil) == SQLITE_OK, let updateStatement else {
             throw OAuthBridgeError(sqliteMessage(database))
         }
         defer { sqlite3_finalize(updateStatement) }
         sqlite3_bind_text(updateStatement, 1, newJSON, -1, oauthBridgeSQLiteTransient)
-        sqlite3_bind_text(updateStatement, 2, providerID, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(updateStatement, 2, normalizedAppType, -1, oauthBridgeSQLiteTransient)
+        sqlite3_bind_text(updateStatement, 3, providerID, -1, oauthBridgeSQLiteTransient)
         guard sqlite3_step(updateStatement) == SQLITE_DONE else {
             throw OAuthBridgeError(sqliteMessage(database))
         }
