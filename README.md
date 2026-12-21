@@ -94,7 +94,7 @@ ChatGPT 官方开通会员订阅时，可能仍会跳转手机号 + 验证码认
 - 资料空间
 - 定时任务
 - 插件
-- OAuth 桥接：桥接服务独立管理端口、密钥、OAuth 会话、模型目录与日志；一个服务可映射到多个 CC Switch 应用，并集中展示、切换各应用供应商及双向刷新状态
+- OAuth 桥接：桥接服务独立管理端口、密钥、OAuth 会话、模型目录与日志；一个服务可映射到多个 CC Switch 应用，并集中展示各应用供应商。切换时自动前置 CC Switch、进入目标应用并点击启用，Plus 与 CC Switch 双向刷新状态
 - 本地文件预览与内嵌可视化宿主
 
 ## 架构
@@ -246,11 +246,23 @@ OAuth 桥接供应商切换持久化自测：
 ```bash
 swiftc -parse-as-library -swift-version 5 \
   Sources/App/SIWCSupport.swift \
+  Sources/App/CCSwitchUIAutomation.swift \
   Sources/App/OAuthBridgeManager.swift \
   tests/OAuthBridgeSwitchPersistenceSelfTest.swift \
   -o /tmp/oauth-bridge-switch-persistence-self-test
 
 /tmp/oauth-bridge-switch-persistence-self-test
+```
+
+CC Switch 界面交互定位自测：
+
+```bash
+swiftc -parse-as-library -swift-version 5 \
+  Sources/App/CCSwitchUIAutomation.swift \
+  tests/CCSwitchUIAutomationSelfTest.swift \
+  -o /tmp/cc-switch-ui-automation-self-test
+
+/tmp/cc-switch-ui-automation-self-test
 ```
 
 ### Chrome 无头 UI 回归

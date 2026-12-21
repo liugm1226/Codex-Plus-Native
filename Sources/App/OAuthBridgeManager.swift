@@ -426,7 +426,6 @@ final class OAuthBridgeManager {
     private let bridgeConfigDirectory: URL
     private let bridgeLogDirectory: URL
     private let ccSwitchDirectory: URL
-    private let ccSwitchBackupDirectory: URL
     private let launchAgentsDirectory: URL
     private var services: [OAuthBridgeServiceConfig] = []
     private var refreshTimer: DispatchSourceTimer?
@@ -449,7 +448,6 @@ final class OAuthBridgeManager {
         bridgeConfigDirectory = support.appendingPathComponent("oauth-bridges", isDirectory: true)
         bridgeLogDirectory = home.appendingPathComponent("Library/Logs/ChatGPT Plus/oauth-bridges", isDirectory: true)
         ccSwitchDirectory = home.appendingPathComponent(".cc-switch", isDirectory: true)
-        ccSwitchBackupDirectory = support.appendingPathComponent("cc-switch-switch-backups", isDirectory: true)
         launchAgentsDirectory = home.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
         prepareDirectories()
         services = loadOrMigrateServices()
@@ -680,7 +678,7 @@ final class OAuthBridgeManager {
 
     func switchCCSwitchProvider(appType: String, providerID: String, forceRestart: Bool = false, completion: @escaping (Error?) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            self?.snapshot.operation = "正在切换 CC Switch 供应商…"
+            self?.snapshot.operation = "正在打开 CC Switch 并切换供应商…"
             self?.onChange?()
         }
         queue.async { [weak self] in
@@ -937,7 +935,7 @@ final class OAuthBridgeManager {
 
     private func prepareDirectories() {
         let fileManager = FileManager.default
-        for directory in [bridgeConfigDirectory, bridgeLogDirectory, ccSwitchBackupDirectory, launchAgentsDirectory] {
+        for directory in [bridgeConfigDirectory, bridgeLogDirectory, launchAgentsDirectory] {
             try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
     }
@@ -1570,18 +1568,6 @@ final class OAuthBridgeManager {
         return dictionary
     }
 
-    private func writeCCSwitchCurrentProvider(_ providerID: String, appType: String) throws {
-        let normalized = Self.normalizedCCSwitchAppType(appType)
-        guard let key = Self.ccSwitchAppByType[normalized]?.currentProviderSettingKey else {
-            throw OAuthBridgeError("该 CC Switch 应用不支持单一当前供应商指针")
-        }
-        var settings = readCCSwitchSettings()
-        settings[key] = providerID
-        let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .withoutEscapingSlashes])
-        try data.write(to: ccSwitchSettingsURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: ccSwitchSettingsURL.path)
-    }
-
     private func readCCSwitchProxyStatus(port: Int) -> (running: Bool, port: Int, currentProviderId: String, currentProviderName: String, totalRequests: Int, successRequests: Int, failedRequests: Int, lastError: String, error: String) {
         let url = URL(string: "http://127.0.0.1:\(port)/status")
         guard let url else {
@@ -1991,99 +1977,48 @@ final class OAuthBridgeManager {
             return
         }
 
-        let wasRunning = !Self.processIDs(named: "cc-switch").isEmpty
-        try stopCCSwitch()
-        let backup = try backupCCSwitchState(reason: "provider-switch")
+        // 切换必须通过 CC Switch 自己的可见交互完成：打开并前置窗口、进入目标应用、
+        // 点击目标供应商的“启用”。Plus 只负责发起与等待结果，不再静默改库或重启应用。
+        let automation = CCSwitchUIAutomation(session: "chatgpt-plus")
         do {
-            try Self.setCurrentProvider(
-                databasePath: ccSwitchDBURL.path,
-                appType: normalizedAppType,
-                providerID: targetProviderId
-            )
-            try writeCCSwitchCurrentProvider(targetProviderId, appType: normalizedAppType)
-            try startCCSwitch()
-            let proxyPort = normalizedAppType == "codex" ? try readCCSwitchProxyPort() : nil
-            let ready = waitForCCSwitchState(
-                appType: normalizedAppType,
-                providerID: targetProviderId,
-                proxyPort: proxyPort,
+            try automation.switchProvider(
+                appLabel: definition.label,
+                providerName: refreshedTarget.name,
+                expectedProviderNames: providers.map(\.name),
                 timeout: 25
             )
-            guard ready else {
-                throw OAuthBridgeError("CC Switch 已启动，但未切换到目标供应商")
-            }
-            Thread.sleep(forTimeInterval: 0.6)
-            if let serviceIndex = linkedServiceIndex {
-                let service = services[serviceIndex]
-                let existing = try loadCCSwitchProviders(appType: normalizedAppType)
-                    .first(where: { $0.id == targetProviderId })
-                let models = service.cachedModels.isEmpty ? (existing?.models ?? [fallbackModel(service.defaultModel)]) : service.cachedModels
-                try upsertProvider(
-                    for: service,
-                    appType: normalizedAppType,
-                    providerID: targetProviderId,
-                    providerName: existing?.name ?? service.name,
-                    models: models,
-                    existing: existing
-                )
-            }
-            let finalProviders = try loadCCSwitchProviders(appType: normalizedAppType)
-            guard let finalTarget = finalProviders.first(where: { $0.id == targetProviderId }), finalTarget.isCurrent else {
-                throw OAuthBridgeError("供应商切换后数据库状态校验失败")
-            }
-            let finalSettings = readCCSwitchSettings()
-            let finalCurrentProviderID = effectiveCCSwitchCurrentProviderID(
-                appType: normalizedAppType,
-                records: finalProviders,
-                settings: finalSettings
-            )
-            guard finalCurrentProviderID == targetProviderId else {
-                throw OAuthBridgeError("供应商切换后当前项校验失败")
-            }
-            if normalizedAppType == "codex" {
-                let proxyStatus = readCCSwitchProxyStatus(port: try readCCSwitchProxyPort())
-                // `/status.current_provider_id` 是最近请求遥测，启动后会滞后到下一次请求。
-                // 这里只确认代理服务在线；实际目标由数据库和 settings.json 的当前项决定。
-                guard proxyStatus.running else {
-                    throw OAuthBridgeError("供应商切换后 CC Switch 代理未运行")
-                }
-            }
         } catch {
-            do {
-                try restoreCCSwitchBackup(backup, appType: normalizedAppType, previousProviderID: previousProviderID)
-            } catch {
-                if wasRunning {
-                    try? startCCSwitch()
-                }
+            throw OAuthBridgeError(error.localizedDescription)
+        }
+
+        let proxyPort = normalizedAppType == "codex" ? try readCCSwitchProxyPort() : nil
+        let ready = waitForCCSwitchState(
+            appType: normalizedAppType,
+            providerID: targetProviderId,
+            proxyPort: proxyPort,
+            timeout: 15
+        )
+        guard ready else {
+            throw OAuthBridgeError("已在 CC Switch 执行启用，但当前供应商状态尚未稳定保存")
+        }
+        let finalProviders = try loadCCSwitchProviders(appType: normalizedAppType)
+        guard let finalTarget = finalProviders.first(where: { $0.id == targetProviderId }), finalTarget.isCurrent else {
+            throw OAuthBridgeError("供应商切换后数据库状态校验失败")
+        }
+        let finalSettings = readCCSwitchSettings()
+        let finalCurrentProviderID = effectiveCCSwitchCurrentProviderID(
+            appType: normalizedAppType,
+            records: finalProviders,
+            settings: finalSettings
+        )
+        guard finalCurrentProviderID == targetProviderId else {
+            throw OAuthBridgeError("供应商切换后当前项校验失败")
+        }
+        if normalizedAppType == "codex" {
+            let proxyStatus = readCCSwitchProxyStatus(port: try readCCSwitchProxyPort())
+            guard proxyStatus.running else {
+                throw OAuthBridgeError("供应商切换后 CC Switch 代理未运行")
             }
-            throw error
-        }
-    }
-
-    private func stopCCSwitch() throws {
-        let pids = Self.processIDs(named: "cc-switch")
-        if pids.isEmpty { return }
-        _ = Self.runProcess("/usr/bin/osascript", ["-e", "tell application \"CC Switch\" to quit"], timeout: 4)
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline && !Self.processIDs(named: "cc-switch").isEmpty {
-            Thread.sleep(forTimeInterval: 0.15)
-        }
-        for pid in Self.processIDs(named: "cc-switch") {
-            _ = kill(pid, SIGTERM)
-        }
-        let secondDeadline = Date().addingTimeInterval(3)
-        while Date() < secondDeadline && !Self.processIDs(named: "cc-switch").isEmpty {
-            Thread.sleep(forTimeInterval: 0.15)
-        }
-        if !Self.processIDs(named: "cc-switch").isEmpty {
-            throw OAuthBridgeError("CC Switch 未能正常退出，请先手动关闭后重试")
-        }
-    }
-
-    private func startCCSwitch() throws {
-        let result = Self.runProcess("/usr/bin/open", ["-a", "CC Switch"], timeout: 6)
-        guard result.status == 0 else {
-            throw OAuthBridgeError("无法启动 CC Switch：\(Self.compactProcessError(result))")
         }
     }
 
@@ -2138,86 +2073,6 @@ final class OAuthBridgeManager {
         }
         if let proxyRunning, !proxyRunning { return false }
         return true
-    }
-
-    private struct CCSwitchBackup {
-        let directory: URL
-        let databaseURL: URL
-        let settingsURL: URL
-        let liveStateURL: URL?
-    }
-
-    private func backupCCSwitchState(reason: String) throws -> CCSwitchBackup {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: ccSwitchBackupDirectory, withIntermediateDirectories: true)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let directory = ccSwitchBackupDirectory.appendingPathComponent("\(formatter.string(from: Date()))-\(reason)", isDirectory: true)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let databaseBackup = directory.appendingPathComponent("cc-switch.db")
-        let settingsBackup = directory.appendingPathComponent("settings.json")
-        let liveStateSource = ccSwitchDirectory.appendingPathComponent("live-state.json")
-        let liveStateBackup = directory.appendingPathComponent("live-state.json")
-        if fileManager.fileExists(atPath: ccSwitchDBURL.path) {
-            try Self.backupDatabase(from: ccSwitchDBURL.path, to: databaseBackup.path)
-        }
-        if fileManager.fileExists(atPath: ccSwitchSettingsURL.path) {
-            try fileManager.copyItem(at: ccSwitchSettingsURL, to: settingsBackup)
-        }
-        var copiedLiveState: URL?
-        if fileManager.fileExists(atPath: liveStateSource.path) {
-            try fileManager.copyItem(at: liveStateSource, to: liveStateBackup)
-            copiedLiveState = liveStateBackup
-        }
-        pruneCCSwitchBackups(keeping: 5)
-        return CCSwitchBackup(
-            directory: directory,
-            databaseURL: databaseBackup,
-            settingsURL: settingsBackup,
-            liveStateURL: copiedLiveState
-        )
-    }
-
-    private func pruneCCSwitchBackups(keeping count: Int) {
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: ccSwitchBackupDirectory,
-            includingPropertiesForKeys: nil
-        ) else { return }
-        let sorted = entries.sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for entry in sorted.dropFirst(count) {
-            try? FileManager.default.removeItem(at: entry)
-        }
-    }
-
-    private func restoreCCSwitchBackup(_ backup: CCSwitchBackup, appType: String, previousProviderID: String) throws {
-        try stopCCSwitch()
-        let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: backup.databaseURL.path) {
-            try fileManager.removeItem(at: ccSwitchDBURL)
-            try? fileManager.removeItem(at: URL(fileURLWithPath: ccSwitchDBURL.path + "-wal"))
-            try? fileManager.removeItem(at: URL(fileURLWithPath: ccSwitchDBURL.path + "-shm"))
-            try fileManager.copyItem(at: backup.databaseURL, to: ccSwitchDBURL)
-        }
-        if fileManager.fileExists(atPath: backup.settingsURL.path) {
-            try fileManager.removeItem(at: ccSwitchSettingsURL)
-            try fileManager.copyItem(at: backup.settingsURL, to: ccSwitchSettingsURL)
-        }
-        let liveStateTarget = ccSwitchDirectory.appendingPathComponent("live-state.json")
-        if let liveStateURL = backup.liveStateURL, fileManager.fileExists(atPath: liveStateURL.path) {
-            try? fileManager.removeItem(at: liveStateTarget)
-            try fileManager.copyItem(at: liveStateURL, to: liveStateTarget)
-        }
-        try startCCSwitch()
-        if !previousProviderID.isEmpty {
-            let proxyPort = appType == "codex" ? try? readCCSwitchProxyPort() : nil
-            _ = waitForCCSwitchState(
-                appType: appType,
-                providerID: previousProviderID,
-                proxyPort: proxyPort,
-                timeout: 15
-            )
-        }
     }
 
     // MARK: - Formatting helpers
@@ -2302,24 +2157,6 @@ final class OAuthBridgeManager {
         return database
     }
 
-    private static func backupDatabase(from sourcePath: String, to destinationPath: String) throws {
-        let source = try openDatabase(sourcePath)
-        defer { sqlite3_close(source) }
-        var destination: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-        guard sqlite3_open_v2(destinationPath, &destination, flags, nil) == SQLITE_OK, let destination else {
-            let message = destination.map { String(cString: sqlite3_errmsg($0)) } ?? "SQLite 备份打开失败"
-            if let destination { sqlite3_close(destination) }
-            throw OAuthBridgeError(message)
-        }
-        defer { sqlite3_close(destination) }
-        guard let backup = sqlite3_backup_init(destination, "main", source, "main") else {
-            throw OAuthBridgeError("无法创建 CC Switch 数据库备份")
-        }
-        sqlite3_backup_step(backup, -1)
-        sqlite3_backup_finish(backup)
-    }
-
     private static func sqliteMessage(_ database: OpaquePointer) -> String {
         String(cString: sqlite3_errmsg(database))
     }
@@ -2327,39 +2164,6 @@ final class OAuthBridgeManager {
     private static func columnText(_ statement: OpaquePointer, _ index: Int32) -> String {
         guard let pointer = sqlite3_column_text(statement, index) else { return "" }
         return String(cString: pointer)
-    }
-
-    private static func setCurrentProvider(databasePath: String, appType: String, providerID: String) throws {
-        let normalizedAppType = normalizedCCSwitchAppType(appType)
-        let database = try openDatabase(databasePath)
-        defer { sqlite3_close(database) }
-        guard sqlite3_exec(database, "BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK else {
-            throw OAuthBridgeError(sqliteMessage(database))
-        }
-        do {
-            var clearStatement: OpaquePointer?
-            guard sqlite3_prepare_v2(database, "UPDATE providers SET is_current=0 WHERE app_type=?;", -1, &clearStatement, nil) == SQLITE_OK, let clearStatement else {
-                throw OAuthBridgeError(sqliteMessage(database))
-            }
-            defer { sqlite3_finalize(clearStatement) }
-            sqlite3_bind_text(clearStatement, 1, normalizedAppType, -1, oauthBridgeSQLiteTransient)
-            guard sqlite3_step(clearStatement) == SQLITE_DONE else { throw OAuthBridgeError(sqliteMessage(database)) }
-            let setSQL = "UPDATE providers SET is_current=1 WHERE app_type=? AND id=?;"
-            var setStatement: OpaquePointer?
-            guard sqlite3_prepare_v2(database, setSQL, -1, &setStatement, nil) == SQLITE_OK, let setStatement else {
-                throw OAuthBridgeError(sqliteMessage(database))
-            }
-            defer { sqlite3_finalize(setStatement) }
-            sqlite3_bind_text(setStatement, 1, normalizedAppType, -1, oauthBridgeSQLiteTransient)
-            sqlite3_bind_text(setStatement, 2, providerID, -1, oauthBridgeSQLiteTransient)
-            guard sqlite3_step(setStatement) == SQLITE_DONE else { throw OAuthBridgeError(sqliteMessage(database)) }
-            guard sqlite3_exec(database, "COMMIT;", nil, nil, nil) == SQLITE_OK else {
-                throw OAuthBridgeError(sqliteMessage(database))
-            }
-        } catch {
-            sqlite3_exec(database, "ROLLBACK;", nil, nil, nil)
-            throw error
-        }
     }
 
     private static func httpJSON(

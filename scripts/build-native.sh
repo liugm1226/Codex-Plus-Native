@@ -57,6 +57,7 @@ swiftc \
   "$SOURCES_DIR/App/TaskNotificationManager.swift" \
   "$SOURCES_DIR/App/AppModel.swift" \
   "$SOURCES_DIR/App/WebUIView.swift" \
+  "$SOURCES_DIR/App/CCSwitchUIAutomation.swift" \
   "$SOURCES_DIR/App/OAuthBridgeManager.swift" \
   "$SOURCES_DIR/App/OAuthBridgeCLI.swift" \
   "$SOURCES_DIR/App/main.swift"
