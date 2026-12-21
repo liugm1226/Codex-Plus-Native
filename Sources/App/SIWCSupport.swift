@@ -122,12 +122,6 @@ struct SIWCCredentialStore: Codable {
 }
 
 enum SIWCOAuthRegistrationPolicy {
-    /// Official Codex OAuth application client used by the current first-party
-    /// simplified authorization flow.
-    static let officialClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
-    static let officialOriginator = "codex_cli_rs"
-    /// Legacy dynamic-registration placeholder; never send this to the
-    /// authorization endpoint.
     static let placeholderClientID = "dynamic_agent_client"
     static let version = 1
 
